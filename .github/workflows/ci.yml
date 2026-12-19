@@ -56,3 +56,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d wanger_couples_test -v ON_ERROR_STOP=1 -f tests/rls_test.sql
+
+  telegram-auth:
+    name: Telegram auth HMAC test vectors
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Verify official Telegram HMAC vectors
+        run: deno test supabase/functions/tg-auth/index_test.ts
