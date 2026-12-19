@@ -113,7 +113,7 @@ async function load(){
     TG.onEvent("activated",unlockAfterActivation);
   }
 
-  const initData=TG.initData;
+
   if(!initData){
     showGate("Telegram did not provide a valid launch session. Close the app and reopen it from the bot.");
     return;
