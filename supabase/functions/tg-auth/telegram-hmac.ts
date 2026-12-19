@@ -17,5 +17,5 @@ export async function hmacSha256(key: Uint8Array, message: string): Promise<Uint
 
 /** Derive the Telegram WebAppData secret from the bot token. */
 export function deriveTelegramSecret(botToken: string): Promise<Uint8Array> {
-  return hmacSha256(encoder.encode(botToken), "WebAppData");
+  return hmacSha256(encoder.encode("WebAppData"), botToken);
 }
