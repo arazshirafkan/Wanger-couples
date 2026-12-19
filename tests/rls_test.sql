@@ -14,6 +14,7 @@ do $$
 declare a uuid:='a0000000-0000-0000-0000-00000000000a'; b uuid:='a0000000-0000-0000-0000-00000000000b';
   c uuid:='a0000000-0000-0000-0000-00000000000c'; d uuid:='a0000000-0000-0000-0000-00000000000d'; e uuid:='a0000000-0000-0000-0000-00000000000e';
   ab uuid; cd uuid; s uuid:=gen_random_uuid(); p uuid:=gen_random_uuid();
+  session_event jsonb; app_session_id uuid:=gen_random_uuid();
 begin
   perform t.as_admin();
   insert into auth.users(id,email) select x,x||'@x' from unnest(array[a,b,c,d,e]) x;
@@ -94,29 +95,24 @@ begin
   perform t.ok((select count(*) from public.diary_entries where id=s and author_id is null)=1, 'shared entry kept, author anonymised');
   -- Application session lifetime is enforced by the Auth custom access-token hook.
   perform t.as_admin();
-  declare
-    session_event jsonb;
-    session_id uuid := gen_random_uuid();
-  begin
-    session_event := jsonb_build_object(
-      'user_id', a,
-      'authentication_method', 'magiclink',
-      'claims', jsonb_build_object('sub', a, 'session_id', session_id)
-    );
-    perform public.app_session_token_hook(session_event);
-    perform t.ok(
-      exists(select 1 from public.app_auth_sessions where app_auth_sessions.session_id=session_id and user_id=a),
-      'new Auth session is registered'
-    );
-    session_event := jsonb_set(session_event, '{authentication_method}', '"token_refresh"'::jsonb);
-    perform public.app_session_token_hook(session_event);
-    update public.app_auth_sessions set started_at=now()-interval '13 hours' where app_auth_sessions.session_id=session_id;
-    perform t.fails(format('select public.app_session_token_hook(%L::jsonb)', session_event::text));
-    session_event := jsonb_set(session_event, '{claims,session_id}', to_jsonb(gen_random_uuid()::text));
-    perform t.fails(format('select public.app_session_token_hook(%L::jsonb)', session_event::text));
-    session_event := jsonb_set(session_event, '{claims,session_id}', to_jsonb(session_id::text));
-    session_event := jsonb_set(session_event, '{user_id}', to_jsonb(b::text));
-    perform t.fails(format('select public.app_session_token_hook(%L::jsonb)', session_event::text));
-  end;
+  session_event := jsonb_build_object(
+    'user_id', a,
+    'authentication_method', 'magiclink',
+    'claims', jsonb_build_object('sub', a, 'session_id', app_session_id)
+  );
+  perform public.app_session_token_hook(session_event);
+  perform t.ok(
+    exists(select 1 from public.app_auth_sessions where app_auth_sessions.session_id=app_session_id and user_id=a),
+    'new Auth session is registered'
+  );
+  session_event := jsonb_set(session_event, '{authentication_method}', '"token_refresh"'::jsonb);
+  perform public.app_session_token_hook(session_event);
+  update public.app_auth_sessions set started_at=now()-interval '13 hours' where app_auth_sessions.session_id=app_session_id;
+  perform t.fails(format('select public.app_session_token_hook(%L::jsonb)', session_event::text));
+  session_event := jsonb_set(session_event, '{claims,session_id}', to_jsonb(gen_random_uuid()::text));
+  perform t.fails(format('select public.app_session_token_hook(%L::jsonb)', session_event::text));
+  session_event := jsonb_set(session_event, '{claims,session_id}', to_jsonb(app_session_id::text));
+  session_event := jsonb_set(session_event, '{user_id}', to_jsonb(b::text));
+  perform t.fails(format('select public.app_session_token_hook(%L::jsonb)', session_event::text));
   raise notice 'ALL TESTS PASSED';
 end $$;
