@@ -113,8 +113,8 @@ Deno.serve(async (req: Request) => {
     }
 
     const admin = createClient(
-      requiredEnv("SUPABASE_URL"),
-      requiredEnv("SUPABASE_SERVICE_ROLE_KEY"),
+      requiredEnv("PROJECT_URL"),
+      requiredEnv("SERVICE_ROLE_KEY"),
       { auth: { autoRefreshToken: false, persistSession: false } },
     );
     const email = `tg_${telegramUser.id}@telegram.invalid`;
@@ -136,9 +136,6 @@ Deno.serve(async (req: Request) => {
       return response({ error: "session_issue_failed" }, 500, allowedOrigin);
     }
 
-    // The deterministic email is the account lookup key. Verify that the
-    // returned Auth user is still bound to this Telegram identity before
-    // creating a browser session or touching the profile row.
     const boundTelegramId = data.user.user_metadata?.tg_id;
     if (
       data.user.email?.toLowerCase() !== email ||
