@@ -242,7 +242,8 @@ begin
   perform 1 from public.couples where id=c for update;
   if not exists(select 1 from public.couple_members where couple_id=c and user_id=p_user and left_at is null) then return; end if;
   update public.couple_members set left_at=now() where couple_id=c and user_id=p_user;
-  update public.sharing_consents set granted=false, revoked_at=now() where user_id=p_user and couple_id=c and granted;
+  -- Separation revokes every consent in this couple, not only the departing user's grants.
+  update public.sharing_consents set granted=false, revoked_at=now() where couple_id=c and granted;
   update public.invitations set revoked_at=now() where couple_id=c and used_at is null and revoked_at is null; end $$;
 create function public.claim_notifications(p_limit int default 20) returns setof public.notifications_outbox
 language sql security definer set search_path='' as $$
