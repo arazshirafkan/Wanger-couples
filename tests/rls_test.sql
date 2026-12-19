@@ -61,7 +61,8 @@ begin
   perform t.as_user(b); perform t.ok(t.n('select * from public.partner_cycle_view('''||ab||''')')=0, 'revoking consent hides cycle view');
   -- Mood consent
   perform t.as_user(a); insert into public.mood_updates(couple_id,user_id,emoji,label) values(ab,a,'x','Happy');
-  perform t.as_user(b); perform t.ok(t.n('select 1 from public.mood_updates')=0, 'mood hidden without consent');
+  perform t.as_user(b); perform t.fails('select public.has_consent('''||a||''','''||ab||''',''mood'')');
+  perform t.ok(t.n('select 1 from public.mood_updates')=0, 'mood hidden without consent');
   perform t.as_user(a); perform public.set_consent(ab,'mood',true);
   perform t.as_user(b); perform t.ok(t.n('select 1 from public.mood_updates')=1, 'mood visible with consent');
   -- Daily answers: private until both answered, one answer only, members only
