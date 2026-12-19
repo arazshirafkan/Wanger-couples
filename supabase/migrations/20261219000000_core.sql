@@ -72,7 +72,7 @@ create table public.notifications_outbox(
 create index outbox_due on public.notifications_outbox(status, next_attempt_at);
 
 -- Max two ACTIVE members per couple, enforced under a row lock (safe against concurrent joins).
-create function public.enforce_two_members() returns trigger language plpgsql set search_path='' as $
+create function public.enforce_two_members() returns trigger language plpgsql set search_path='' as $$
 declare active_count integer;
 begin
   perform 1 from public.couples where id = new.couple_id for update;
@@ -90,7 +90,7 @@ begin
     end if;
   end if;
   return new;
-end $;
+end $$;
 create trigger two_members before insert or update of left_at on public.couple_members
   for each row execute function public.enforce_two_members();
 
@@ -138,14 +138,14 @@ create policy e_del on public.events for delete using (created_by=(select auth.u
 create policy cy_all on public.cycle_records for all using (user_id=(select auth.uid())) with check (user_id=(select auth.uid()));
 create policy q_sel on public.question_log for select using (public.is_active_member(couple_id));
 create function public.has_answer_for_day(p_couple uuid, p_day date) returns boolean
-language sql stable security definer set search_path='' as $
+language sql stable security definer set search_path='' as $$
   select exists(
     select 1 from public.answers a
     where a.couple_id = p_couple
       and a.day = p_day
       and a.user_id = (select auth.uid())
   )
-$;
+$$;
 create policy a_sel on public.answers for select using (
   user_id = (select auth.uid())
   or (public.is_active_member(couple_id) and public.has_answer_for_day(couple_id, day))
