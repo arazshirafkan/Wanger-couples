@@ -135,7 +135,7 @@ Deno.serve(async (req: Request) => {
     } catch {
       return response({ error: "bad_user" }, 401, allowedOrigin);
     }
-    if (!Number.isSafeInteger(telegramUser?.id) || Number(telegramUser.id) <= 0) {
+    if (typeof telegramUser?.id !== "number" || !Number.isSafeInteger(telegramUser.id) || telegramUser.id <= 0) {
       return response({ error: "bad_user" }, 401, allowedOrigin);
     }
 
