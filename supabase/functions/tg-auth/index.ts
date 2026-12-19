@@ -40,9 +40,35 @@ function toHex(bytes: Uint8Array): string {
 
 function safeEqualHex(a: string, b: string): boolean {
   if (!/^[a-f0-9]{64}$/i.test(b) || a.length !== b.length) return false;
+  const left = a.toLowerCase();
+  const right = b.toLowerCase();
   let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  for (let i = 0; i < left.length; i++) diff |= left.charCodeAt(i) ^ right.charCodeAt(i);
   return diff === 0;
+}
+
+async function readBodyWithLimit(req: Request): Promise<string | null> {
+  if (!req.body) return null;
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_BODY_BYTES) {
+      await reader.cancel();
+      throw new RangeError("request_too_large");
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 }
 
 Deno.serve(async (req: Request) => {
@@ -65,10 +91,16 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    const rawBody = await req.text();
-    if (enc.encode(rawBody).length > MAX_BODY_BYTES) {
-      return response({ error: "request_too_large" }, 413, allowedOrigin);
+    let rawBody: string | null;
+    try {
+      rawBody = await readBodyWithLimit(req);
+    } catch (error) {
+      if (error instanceof RangeError && error.message === "request_too_large") {
+        return response({ error: "request_too_large" }, 413, allowedOrigin);
+      }
+      return response({ error: "bad_request" }, 400, allowedOrigin);
     }
+    if (rawBody === null) return response({ error: "bad_request" }, 400, allowedOrigin);
 
     const body = JSON.parse(rawBody);
     if (typeof body?.initData !== "string" || body.initData.length === 0) {
@@ -89,8 +121,8 @@ Deno.serve(async (req: Request) => {
     }
 
     const dataCheckString = [...params.entries()]
+      .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
       .map(([key, value]) => `${key}=${value}`)
-      .sort()
       .join("\n");
     const secret = await hmac(enc.encode("WebAppData"), requiredEnv("BOT_TOKEN"));
     const calculatedHash = toHex(await hmac(secret, dataCheckString));
