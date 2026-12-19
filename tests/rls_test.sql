@@ -92,5 +92,31 @@ begin
   perform t.as_admin(); delete from auth.users where id=a;
   perform t.ok((select count(*) from public.diary_entries where id=p)=0, 'account deletion purges private entry');
   perform t.ok((select count(*) from public.diary_entries where id=s and author_id is null)=1, 'shared entry kept, author anonymised');
+  -- Application session lifetime is enforced by the Auth custom access-token hook.
+  perform t.as_admin();
+  declare
+    session_event jsonb;
+    session_id uuid := gen_random_uuid();
+  begin
+    session_event := jsonb_build_object(
+      'user_id', a,
+      'authentication_method', 'magiclink',
+      'claims', jsonb_build_object('sub', a, 'session_id', session_id)
+    );
+    perform public.app_session_token_hook(session_event);
+    perform t.ok(
+      exists(select 1 from public.app_auth_sessions where app_auth_sessions.session_id=session_id and user_id=a),
+      'new Auth session is registered'
+    );
+    session_event := jsonb_set(session_event, '{authentication_method}', '"token_refresh"'::jsonb);
+    perform public.app_session_token_hook(session_event);
+    update public.app_auth_sessions set started_at=now()-interval '13 hours' where app_auth_sessions.session_id=session_id;
+    perform t.fails(format('select public.app_session_token_hook(%L::jsonb)', session_event::text));
+    session_event := jsonb_set(session_event, '{claims,session_id}', to_jsonb(gen_random_uuid()::text));
+    perform t.fails(format('select public.app_session_token_hook(%L::jsonb)', session_event::text));
+    session_event := jsonb_set(session_event, '{claims,session_id}', to_jsonb(session_id::text));
+    session_event := jsonb_set(session_event, '{user_id}', to_jsonb(b::text));
+    perform t.fails(format('select public.app_session_token_hook(%L::jsonb)', session_event::text));
+  end;
   raise notice 'ALL TESTS PASSED';
 end $$;
