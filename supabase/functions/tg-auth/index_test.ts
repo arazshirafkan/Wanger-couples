@@ -1,4 +1,4 @@
-import { deriveTelegramSecret, hmacSha256 } from "./telegram-hmac.ts";
+import { deriveTelegramSecret, hmacSha256, isTelegramAccountBound } from "./telegram-hmac.ts";
 
 function assertEquals(actual: string, expected: string, label: string) {
   if (actual !== expected) throw new Error(`${label}: expected ${expected}, got ${actual}`);
@@ -25,4 +25,38 @@ Deno.test("production helper validates official Telegram initData vector", async
 Deno.test("reversed HMAC key order does not match official vector", async () => {
   const encoder = new TextEncoder();
   assertNotEquals(hex(await hmacSha256(encoder.encode(token), "WebAppData")), expectedSecret, "reversed secret");
+});
+
+
+Deno.test("account binding trusts only admin-controlled app_metadata", () => {
+  const email = "tg_12345@telegram.invalid";
+  const valid = { email, app_metadata: { telegram_tg_id: 12345 } };
+  if (!isTelegramAccountBound(valid, email, 12345)) {
+    throw new Error("valid admin-controlled Telegram binding was rejected");
+  }
+  const userMetadataOnly = {
+    email,
+    user_metadata: { tg_id: 12345 },
+    app_metadata: {},
+  };
+  if (isTelegramAccountBound(userMetadataOnly, email, 12345)) {
+    throw new Error("user-editable metadata was incorrectly trusted");
+  }
+  if (isTelegramAccountBound(valid, "tg_99999@telegram.invalid", 12345)) {
+    throw new Error("mismatched email was accepted");
+  }
+  if (isTelegramAccountBound(
+    { email, app_metadata: { telegram_tg_id: "12345" } },
+    email,
+    12345,
+  )) {
+    throw new Error("string Telegram ID was accepted");
+  }
+  if (isTelegramAccountBound(
+    { email, app_metadata: { telegram_tg_id: 99999 } },
+    email,
+    12345,
+  )) {
+    throw new Error("mismatched Telegram ID was accepted");
+  }
 });
