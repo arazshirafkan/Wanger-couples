@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { deriveTelegramSecret, hmacSha256 } from "./telegram-hmac.ts";
 
 const enc = new TextEncoder();
 const MAX_AGE_SECONDS = 300;
@@ -25,13 +26,6 @@ function response(body: unknown, status: number, origin: string): Response {
     status,
     headers: { ...corsHeaders(origin), "Content-Type": "application/json", "Cache-Control": "no-store" },
   });
-}
-
-async function hmac(key: Uint8Array, message: string): Promise<Uint8Array> {
-  const imported = await crypto.subtle.importKey(
-    "raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
-  );
-  return new Uint8Array(await crypto.subtle.sign("HMAC", imported, enc.encode(message)));
 }
 
 function toHex(bytes: Uint8Array): string {
@@ -124,7 +118,7 @@ Deno.serve(async (req: Request) => {
       .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
       .map(([key, value]) => `${key}=${value}`)
       .join("\n");
-    const secret = await hmac(enc.encode(requiredEnv("BOT_TOKEN")), "WebAppData");
+    const secret = await deriveTelegramSecret(requiredEnv("BOT_TOKEN"));
     const calculatedHash = toHex(await hmac(secret, dataCheckString));
     if (!safeEqualHex(calculatedHash, receivedHash)) {
       return response({ error: "bad_init_data" }, 401, allowedOrigin);
