@@ -129,21 +129,6 @@ Deno.serve(async (req: Request) => {
       return response({ error: "rate_limited" }, 429, allowedOrigin);
     }
 
-    const initDataHash = toHex(new Uint8Array(await crypto.subtle.digest(
-      "SHA-256", enc.encode(body.initData),
-    )));
-    const { error: replayError } = await admin.from("telegram_auth_nonces").insert({
-      init_data_hash: initDataHash,
-      tg_id: telegramUser.id,
-      auth_date: new Date(authDate * 1000).toISOString(),
-    });
-    if (replayError?.code === "23505") {
-      return response({ error: "init_data_replayed" }, 409, allowedOrigin);
-    }
-    if (replayError) {
-      return response({ error: "auth_temporarily_unavailable" }, 503, allowedOrigin);
-    }
-
     const email = `tg_${telegramUser.id}@telegram.invalid`;
     const { error: createError } = await admin.auth.admin.createUser({
       email,
@@ -194,6 +179,21 @@ Deno.serve(async (req: Request) => {
     }, { onConflict: "id" });
     if (profileError) {
       return response({ error: "profile_setup_failed" }, 500, allowedOrigin);
+    }
+
+    const initDataHash = toHex(new Uint8Array(await crypto.subtle.digest(
+      "SHA-256", enc.encode(body.initData),
+    )));
+    const { error: replayError } = await admin.from("telegram_auth_nonces").insert({
+      init_data_hash: initDataHash,
+      tg_id: telegramUser.id,
+      auth_date: new Date(authDate * 1000).toISOString(),
+    });
+    if (replayError?.code === "23505") {
+      return response({ error: "init_data_replayed" }, 409, allowedOrigin);
+    }
+    if (replayError) {
+      return response({ error: "auth_temporarily_unavailable" }, 503, allowedOrigin);
     }
 
     return response({
