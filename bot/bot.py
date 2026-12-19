@@ -12,6 +12,7 @@ from typing import Any
 
 from supabase import Client, create_client
 from telegram import (
+    BotCommand,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     MenuButtonWebApp,
@@ -230,9 +231,9 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 async def post_init(application: Application) -> None:
     await application.bot.set_my_commands(
         [
-            ("start", "ورود و باز کردن اپ"),
-            ("invite", "ساخت لینک دعوت شریک"),
-            ("help", "راهنما"),
+            BotCommand("start", "ورود و باز کردن اپ"),
+            BotCommand("invite", "ساخت لینک دعوت شریک"),
+            BotCommand("help", "راهنما"),
         ]
     )
 
