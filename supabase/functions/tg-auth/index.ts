@@ -161,6 +161,10 @@ Deno.serve(async (req: Request) => {
       return response({ error: "rate_limited" }, 429, allowedOrigin);
     }
 
+    // Reserve this signed Telegram launch before creating any Supabase auth link.
+    // The unique hash makes concurrent replays race-safe: only one request proceeds.
+    // If account setup fails after reservation, reopen the Mini App to obtain
+    // fresh Telegram initData rather than replaying this launch payload.
     const email = `tg_${telegramUser.id}@telegram.invalid`;
     const { error: createError } = await admin.auth.admin.createUser({
       email,
