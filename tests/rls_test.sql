@@ -23,7 +23,7 @@ begin
   perform t.fails('select public.join_couple('''||e||''',''h1'')');                         -- reused token
   perform public.create_invitation(a,'h2');  perform t.fails('select public.join_couple('''||e||''',''h2'')'); -- couple full (max 2)
   cd := public.create_couple(c);
-  perform public.create_invitation(c,'h3', interval '-1 minute'); perform t.fails('select public.join_couple('''||d||''',''h3'')'); -- expired
+  perform t.fails('select public.create_invitation('''||c||''',''h3'', interval ''-1 minute'')'); -- invalid TTL rejected at creation
   perform public.create_invitation(c,'h4'); perform public.create_invitation(c,'h5');
   perform t.fails('select public.join_couple('''||d||''',''h4'')');                          -- revoked by newer invite
   perform public.join_couple(d,'h5');
