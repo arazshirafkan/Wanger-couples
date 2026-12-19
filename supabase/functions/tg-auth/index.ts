@@ -119,7 +119,7 @@ Deno.serve(async (req: Request) => {
       .map(([key, value]) => `${key}=${value}`)
       .join("\n");
     const secret = await deriveTelegramSecret(requiredEnv("BOT_TOKEN"));
-    const calculatedHash = toHex(await hmac(secret, dataCheckString));
+    const calculatedHash = toHex(await hmacSha256(secret, dataCheckString));
     if (!safeEqualHex(calculatedHash, receivedHash)) {
       return response({ error: "bad_init_data" }, 401, allowedOrigin);
     }
