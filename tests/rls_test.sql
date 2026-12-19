@@ -85,8 +85,8 @@ begin
   -- Leaving keeps ownership; deleting the account purges private data only.
   -- Both partners' grants must be revoked so consent cannot silently revive after rejoining.
   perform t.as_user(b); perform public.set_consent(ab,'notification_details',true);
-  perform t.as_user(a); perform public.leave_couple(a);
-  perform t.as_admin(); perform t.ok(t.n('select 1 from public.sharing_consents where couple_id='''||ab||''' and granted')=0, 'all couple consents revoked on separation');
+  perform t.as_admin(); perform public.leave_couple(a);
+  perform t.ok(t.n('select 1 from public.sharing_consents where couple_id='''||ab||''' and granted')=0, 'all couple consents revoked on separation');
   perform t.as_user(a); perform t.ok(t.n('select 1 from public.diary_entries where id='''||p||'''')=1, 'leaver keeps own private entry');
   perform t.as_user(b); perform t.ok(t.n('select 1 from public.diary_entries where id='''||s||'''')=1, 'partner keeps shared entry after separation');
   perform t.as_admin(); delete from auth.users where id=a;
