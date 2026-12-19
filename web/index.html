@@ -45,33 +45,106 @@ const MOODS=[["😍","Feeling Loved"],["🥰","In Love"],["😂","Happy"],["😴
 const ACTS=["Beach Day","Baking","Board Games","Bowling","Billiards","Archery","Movie Night","Cooking","Walking","Gaming"];
 const CATS=["Date Night","Travel","Milestone","Random","Gift","Fight/Make up"];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let sb=null,me="local",tab="home",evTab="up";const TG=window.Telegram&&Telegram.WebApp;const CODE=new URLSearchParams(location.search).get("c")||(TG&&TG.initDataUnsafe.start_param)||"";
+let sb=null,me=null,tab="home",evTab="up";const TG=window.Telegram&&Telegram.WebApp;
 const S={status:[],cycle:[],miss:[],events:[],diary:[],meta:[]};
 const today=()=>new Date().toISOString().slice(0,10);
 const $=s=>document.querySelector(s);
 function toast(t){const e=document.createElement("div");e.className="toast";e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),2200)}
-const SB_URL="PASTE_SUPABASE_URL",SB_KEY="PASTE_SUPABASE_ANON_KEY";
+const SB_URL="https://solxcwqrlwixgrchcety.supabase.co";
+const SB_KEY="sb_publishable_BiwYOaSeJttrSHree0LDtg_xE9YlTAZ";
+const AUTH_URL=SB_URL+"/functions/v1/tg-auth";
+let dataSyncReady=false;
+
+function showGate(message){
+  $("#app").innerHTML='<div class="card"><h1>Us 💞</h1><p class="mute">'+esc(message)+'</p></div>';
+  $("#bar").innerHTML="";
+  $("#fab").style.display="none";
+}
 async function put(n,id,data){
-  const i=S[n].findIndex(x=>x.id==id),o={id:String(id),...data};i<0?S[n].push(o):S[n][i]=o;render();
-  if(!sb)return;
-  const {error}=await sb.from("docs").upsert({couple:CODE,coll:n,id:String(id),data},{onConflict:"couple,coll,id"});
-  if(error)toast("Could not save");
+  if(!dataSyncReady){
+    toast("Secure data sync is not connected yet");
+    return false;
+  }
+  const i=S[n].findIndex(x=>x.id==id),o={id:String(id),...data};
+  i<0?S[n].push(o):S[n][i]=o;
+  render();
+  // Persistence is intentionally disabled until each feature is mapped to
+  // the new RLS-protected schema. Never fall back to the legacy docs table.
+  toast("Saved locally for this session only");
+  return true;
 }
 async function load(){
-  const {data,error}=await sb.from("docs").select("coll,id,data").eq("couple",CODE);
-  if(error||!data)return;
-  Object.keys(S).forEach(k=>S[k]=[]);
-  data.forEach(r=>{if(S[r.coll])S[r.coll].push({id:r.id,...r.data})});
-  render();
+  // No legacy docs-table reads. Feature-specific RLS queries are added
+  // only after their ownership and consent rules are implemented.
+  return;
 }
 (async()=>{
-  const u=TG&&TG.initDataUnsafe.user;
-  if(TG){TG.ready();TG.expand();if(u)me=String(u.id)}
-  if(!CODE){$("#app").innerHTML='<div class="empty">Open this app from your bot in Telegram.</div>';return}
-  sb=supabase.createClient(SB_URL,SB_KEY,{global:{headers:{"x-couple":CODE}}});
-  await load();
-  if(u&&!S.meta.find(x=>x.id==="u"+me))put("meta","u"+me,{name:u.first_name||"Partner",photo:u.photo_url||""});
-  setInterval(()=>{if(!document.hidden&&tab!=="status"&&!document.querySelector(".shade"))load()},8000);
+  if(!TG){
+    showGate("Open this app inside Telegram. Web access is disabled.");
+    return;
+  }
+  TG.ready();
+  TG.expand();
+
+  const initData=TG.initData;
+  if(!initData){
+    showGate("Telegram did not provide a valid launch session. Close the app and reopen it from the bot.");
+    return;
+  }
+
+  try{
+    if(!window.supabase?.createClient){
+      throw new Error("Supabase client library failed to load.");
+    }
+
+    sb=supabase.createClient(SB_URL,SB_KEY,{
+      auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}
+    });
+
+    const authResponse=await fetch(AUTH_URL,{
+      method:"POST",
+      headers:{
+        "Content-Type":"application/json",
+        "apikey":SB_KEY
+      },
+      body:JSON.stringify({initData})
+    });
+
+    if(!authResponse.ok){
+      const safeMessage=authResponse.status===401
+        ?"Telegram session is invalid or expired. Reopen the Mini App from Telegram."
+        :"Secure sign-in is temporarily unavailable. Check the authentication function setup.";
+      throw new Error(safeMessage);
+    }
+
+    const authResult=await authResponse.json();
+    if(!authResult?.token_hash||!authResult?.verify_type){
+      throw new Error("The authentication server returned an incomplete session.");
+    }
+
+    const {data:sessionData,error:sessionError}=await sb.auth.verifyOtp({
+      token_hash:authResult.token_hash,
+      type:authResult.verify_type
+    });
+    if(sessionError||!sessionData?.user){
+      throw new Error("Supabase could not establish the verified user session.");
+    }
+
+    me=sessionData.user.id;
+    dataSyncReady=false;
+    $("#fab").style.display="";
+    await load();
+    render();
+
+    const notice=document.createElement("div");
+    notice.className="card";
+    notice.style.border="1px solid var(--acc)";
+    notice.innerHTML="<b>Secure sign-in is active.</b><div class=\"mute\">Data synchronization is not enabled yet. Do not enter real or private information until the database integration is completed.</div>";
+    $("#app").prepend(notice);
+  }catch(error){
+    console.error("Mini App authentication failed:",error);
+    showGate(error instanceof Error?error.message:"Secure sign-in failed. Please reopen the app.");
+  }
 })();
 const mine=n=>S[n].find(x=>x.id===me);
 const theirs=n=>S[n].find(x=>x.id!==me&&x.id!=="couple");
