@@ -1,5 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { deriveTelegramSecret, hmacSha256 } from "./telegram-hmac.ts";
+import { deriveTelegramSecret, hmacSha256, isTelegramAccountBound } from "./telegram-hmac.ts";
 
 const enc = new TextEncoder();
 const MAX_AGE_SECONDS = 300;
@@ -194,12 +194,7 @@ Deno.serve(async (req: Request) => {
       return response({ error: "session_issue_failed" }, 500, allowedOrigin);
     }
 
-    const boundTelegramId = data.user.app_metadata?.telegram_tg_id;
-    if (
-      data.user.email?.toLowerCase() !== email ||
-      !Number.isSafeInteger(boundTelegramId) ||
-      boundTelegramId !== telegramUser.id
-    ) {
+    if (!isTelegramAccountBound(data.user, email, telegramUser.id)) {
       return response({ error: "account_binding_conflict" }, 409, allowedOrigin);
     }
 
