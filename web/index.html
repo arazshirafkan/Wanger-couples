@@ -95,13 +95,23 @@ async function load(){
       auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}
     });
 
+    // Remove any session left by a different Telegram account on this WebView.
+    // A fresh, server-verified Telegram launch is required for every app entry.
+    const {error:clearSessionError}=await sb.auth.signOut({scope:"local"});
+    if(clearSessionError){
+      throw new Error("The previous local session could not be cleared safely.");
+    }
+
     const authResponse=await fetch(AUTH_URL,{
       method:"POST",
       headers:{
         "Content-Type":"application/json",
         "apikey":SB_KEY
       },
-      body:JSON.stringify({initData})
+      body:JSON.stringify({initData}),
+      cache:"no-store",
+      redirect:"error",
+      referrerPolicy:"no-referrer"
     });
 
     if(!authResponse.ok){
@@ -112,16 +122,20 @@ async function load(){
     }
 
     const authResult=await authResponse.json();
-    if(!authResult?.token_hash||!authResult?.verify_type){
-      throw new Error("The authentication server returned an incomplete session.");
+    if(
+      typeof authResult?.token_hash!=="string"||
+      !/^[a-f0-9]{64}$/i.test(authResult.token_hash)||
+      authResult.verify_type!=="magiclink"
+    ){
+      throw new Error("The authentication server returned an invalid sign-in proof.");
     }
 
     const {data:sessionData,error:sessionError}=await sb.auth.verifyOtp({
       token_hash:authResult.token_hash,
-      type:authResult.verify_type
+      type:"magiclink"
     });
-    if(sessionError||!sessionData?.user){
-      throw new Error("Supabase could not establish the verified user session.");
+    if(sessionError||!sessionData?.user||!sessionData?.session?.access_token||!sessionData?.session?.refresh_token){
+      throw new Error("Supabase could not establish a complete verified user session.");
     }
 
     me=sessionData.user.id;
