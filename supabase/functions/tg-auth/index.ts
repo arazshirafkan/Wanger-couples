@@ -88,6 +88,7 @@ Deno.serve(async (req: Request) => {
     return response({ error: "unsupported_media_type" }, 415, allowedOrigin);
   }
 
+  let diagnosticStage = "request_validation";
   try {
     let rawBody: string | null;
     try {
@@ -143,25 +144,30 @@ Deno.serve(async (req: Request) => {
       return response({ error: "bad_user" }, 401, allowedOrigin);
     }
 
+    diagnosticStage = "create_admin_client";
     const admin = createClient(
       requiredEnv("PROJECT_URL"),
       requiredEnv("SERVICE_ROLE_KEY"),
       { auth: { autoRefreshToken: false, persistSession: false } },
     );
+    diagnosticStage = "rate_limit_rpc";
     const rateLimit = await admin.rpc("consume_telegram_auth_rate_limit", {
       p_tg_id: telegramUser.id,
       p_limit: AUTH_RATE_LIMIT,
     });
     if (rateLimit.error) {
+      console.error("tg-auth database operation failed", { stage: diagnosticStage, code: rateLimit.error.code ?? "unknown" });
       return response({ error: "auth_temporarily_unavailable" }, 503, allowedOrigin);
     }
     if (rateLimit.data !== true) {
       return response({ error: "rate_limited" }, 429, allowedOrigin);
     }
 
+    diagnosticStage = "nonce_hash";
     const initDataHash = toHex(new Uint8Array(await crypto.subtle.digest(
       "SHA-256", enc.encode(body.initData),
     )));
+    diagnosticStage = "nonce_insert";
     const { error: replayError } = await admin.from("telegram_auth_nonces").insert({
       init_data_hash: initDataHash,
       tg_id: telegramUser.id,
@@ -171,6 +177,7 @@ Deno.serve(async (req: Request) => {
       return response({ error: "init_data_replayed" }, 409, allowedOrigin);
     }
     if (replayError) {
+      console.error("tg-auth database operation failed", { stage: diagnosticStage, code: replayError.code ?? "unknown" });
       return response({ error: "auth_temporarily_unavailable" }, 503, allowedOrigin);
     }
 
@@ -178,6 +185,7 @@ Deno.serve(async (req: Request) => {
     // The unique hash makes concurrent replays race-safe: only one request proceeds.
     // If account setup fails after reservation, reopen the Mini App to obtain
     // fresh Telegram initData rather than replaying this launch payload.
+    diagnosticStage = "create_auth_user";
     const email = `tg_${telegramUser.id}@telegram.invalid`;
     const { error: createError } = await admin.auth.admin.createUser({
       email,
@@ -193,6 +201,7 @@ Deno.serve(async (req: Request) => {
       return response({ error: "account_setup_failed" }, 500, allowedOrigin);
     }
 
+    diagnosticStage = "generate_magic_link";
     const { data, error } = await admin.auth.admin.generateLink({ type: "magiclink", email });
     if (error || !data?.user || !data.properties?.hashed_token) {
       return response({ error: "session_issue_failed" }, 500, allowedOrigin);
@@ -202,6 +211,7 @@ Deno.serve(async (req: Request) => {
       return response({ error: "account_binding_conflict" }, 409, allowedOrigin);
     }
 
+    diagnosticStage = "profile_lookup";
     const { data: existingProfile, error: lookupError } = await admin
       .from("profiles")
       .select("tg_id")
@@ -217,6 +227,7 @@ Deno.serve(async (req: Request) => {
       return response({ error: "account_binding_conflict" }, 409, allowedOrigin);
     }
 
+    diagnosticStage = "profile_upsert";
     const { error: profileError } = await admin.from("profiles").upsert({
       id: data.user.id,
       tg_id: telegramUser.id,
@@ -231,7 +242,11 @@ Deno.serve(async (req: Request) => {
       email,
       verify_type: data.properties.verification_type,
     }, 200, allowedOrigin);
-  } catch {
+  } catch (error) {
+    console.error("tg-auth unexpected failure", {
+      stage: diagnosticStage,
+      error_name: error instanceof Error ? error.name : "UnknownError",
+    });
     return response({ error: "server_error" }, 500, allowedOrigin);
   }
 });
