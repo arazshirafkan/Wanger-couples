@@ -1,5 +1,5 @@
-# Couples app (Telegram Mini App + bot)
-- web/       Mini App (static page) -> Cloudflare Pages / Netlify
-- bot/       Python bot -> Railway / Fly.io / VPS (env vars come from the host, never from git)
-- supabase/  schema.sql -> run once in the Supabase SQL Editor
-Secrets (BOT_TOKEN, SUPABASE_SERVICE_KEY) live only in the host's environment settings.
+Phase 1+2 (not yet applied anywhere, not yet run):
+1. Create a SEPARATE test Supabase project. Run migrations/20261219000000_core.sql in the SQL editor.
+2. Deploy functions/tg-auth with secrets BOT_TOKEN (and ALLOWED_ORIGIN = your Pages URL). config.toml sets verify_jwt=false for it.
+3. Tests: on a throwaway plain Postgres run tests/mock_supabase.sql, then the migration, then tests/rls_test.sql.
+Concurrency (two people joining at once) is NOT covered by these tests.
