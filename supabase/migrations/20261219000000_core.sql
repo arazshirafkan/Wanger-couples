@@ -214,6 +214,8 @@ begin
   end if;
   select couple_id into c from public.couple_members where user_id=p_user and left_at is null;
   if c is null then raise exception 'not_in_couple'; end if;
+  -- Serialize invitation rotation so concurrent requests cannot leave two live tokens.
+  perform 1 from public.couples where id=c for update;
   update public.invitations set revoked_at=now() where couple_id=c and used_at is null and revoked_at is null;
   insert into public.invitations(couple_id,created_by,token_hash,expires_at) values(c,p_user,p_hash,now()+p_ttl) returning id into i;
   return i; end $$;
