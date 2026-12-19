@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, security-architecture]
+    branches: [main, security-architecture, frontend-auth-integration]
   pull_request:
     branches: [main]
 
