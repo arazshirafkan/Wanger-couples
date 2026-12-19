@@ -100,13 +100,17 @@ begin
     'authentication_method', 'magiclink',
     'claims', jsonb_build_object('sub', a, 'session_id', app_session_id)
   );
+  perform set_config('role','supabase_auth_admin',true);
   perform public.app_session_token_hook(session_event);
+  perform set_config('role','postgres',true);
   perform t.ok(
     exists(select 1 from public.app_auth_sessions where app_auth_sessions.session_id=app_session_id and user_id=a),
-    'new Auth session is registered'
+    'new Auth session is registered by the Auth admin role'
   );
   session_event := jsonb_set(session_event, '{authentication_method}', '"token_refresh"'::jsonb);
+  perform set_config('role','supabase_auth_admin',true);
   perform public.app_session_token_hook(session_event);
+  perform set_config('role','postgres',true);
   update public.app_auth_sessions set started_at=now()-interval '13 hours' where app_auth_sessions.session_id=app_session_id;
   perform t.fails(format('select public.app_session_token_hook(%L::jsonb)', session_event::text));
   session_event := jsonb_set(session_event, '{claims,session_id}', to_jsonb(gen_random_uuid()::text));
