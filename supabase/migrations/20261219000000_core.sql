@@ -105,8 +105,14 @@ create function public.is_active_member(c uuid) returns boolean language sql sta
 create function public.shares_couple_with(u uuid) returns boolean language sql stable security definer set search_path='' as $$
   select exists(select 1 from public.couple_members a join public.couple_members b on a.couple_id=b.couple_id
     where a.user_id=(select auth.uid()) and b.user_id=u and a.left_at is null and b.left_at is null) $$;
-create function public.has_consent(u uuid, c uuid, s text) returns boolean language sql stable security definer set search_path='' as $$
-  select exists(select 1 from public.sharing_consents where user_id=u and couple_id=c and scope=s and granted) $$;
+create function public.has_consent(u uuid, c uuid, s text) returns boolean language sql stable security definer set search_path='' as $
+  select exists(select 1 from public.sharing_consents where user_id=u and couple_id=c and scope=s and granted) $;
+-- Exposes consent only to an active member of the same couple, and only for an active partner.
+create function public.can_view_mood(u uuid, c uuid) returns boolean language sql stable security definer set search_path='' as $
+  select public.is_active_member(c)
+    and exists(select 1 from public.couple_members m
+      where m.couple_id=c and m.user_id=u and m.left_at is null)
+    and public.has_consent(u,c,'mood') $;
 
 alter table public.profiles enable row level security;
 alter table public.couples enable row level security;
@@ -130,7 +136,7 @@ create policy d_sel on public.diary_entries for select using (author_id=(select 
 create policy d_ins on public.diary_entries for insert with check (author_id=(select auth.uid()) and public.is_active_member(couple_id));
 create policy d_upd on public.diary_entries for update using (author_id=(select auth.uid())) with check (author_id=(select auth.uid()) and public.is_active_member(couple_id));
 create policy d_del on public.diary_entries for delete using (author_id=(select auth.uid()));
-create policy mo_sel on public.mood_updates for select using (user_id=(select auth.uid()) or (public.is_active_member(couple_id) and public.has_consent(user_id,couple_id,'mood')));
+create policy mo_sel on public.mood_updates for select using (user_id=(select auth.uid()) or public.can_view_mood(user_id,couple_id));
 create policy mo_ins on public.mood_updates for insert with check (user_id=(select auth.uid()) and public.is_active_member(couple_id));
 create policy e_sel on public.events for select using (public.is_active_member(couple_id));
 create policy e_ins on public.events for insert with check (created_by=(select auth.uid()) and public.is_active_member(couple_id));
@@ -250,7 +256,7 @@ grant select on public.profiles, public.couple_members, public.sharing_consents,
 grant update(display_name,nickname,birthday,tz,locale,photo_path) on public.profiles to authenticated;
 grant select,insert,update,delete on public.diary_entries, public.events, public.cycle_records to authenticated;
 grant select,insert on public.mood_updates, public.answers to authenticated;
-grant execute on function public.is_active_member(uuid), public.shares_couple_with(uuid), public.has_consent(uuid,uuid,text), public.has_answer_for_day(uuid,date),
+grant execute on function public.is_active_member(uuid), public.has_answer_for_day(uuid,date), public.can_view_mood(uuid,uuid),
   public.set_consent(uuid,text,boolean), public.partner_cycle_view(uuid), public.export_my_data() to authenticated;
 grant all on all tables in schema public to service_role;
 grant execute on all functions in schema public to service_role;
