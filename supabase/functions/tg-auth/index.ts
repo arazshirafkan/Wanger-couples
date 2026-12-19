@@ -123,7 +123,11 @@ Deno.serve(async (req: Request) => {
       email_confirm: true,
       user_metadata: { tg_id: telegramUser.id },
     });
-    if (createError && !/already (registered|exists)/i.test(createError.message)) {
+    if (
+      createError &&
+      createError.code !== "email_exists" &&
+      createError.code !== "user_already_exists"
+    ) {
       return response({ error: "account_setup_failed" }, 500, allowedOrigin);
     }
 
@@ -132,11 +136,38 @@ Deno.serve(async (req: Request) => {
       return response({ error: "session_issue_failed" }, 500, allowedOrigin);
     }
 
+    // The deterministic email is the account lookup key. Verify that the
+    // returned Auth user is still bound to this Telegram identity before
+    // creating a browser session or touching the profile row.
+    const boundTelegramId = data.user.user_metadata?.tg_id;
+    if (
+      data.user.email?.toLowerCase() !== email ||
+      !Number.isSafeInteger(boundTelegramId) ||
+      boundTelegramId !== telegramUser.id
+    ) {
+      return response({ error: "account_binding_conflict" }, 409, allowedOrigin);
+    }
+
+    const { data: existingProfile, error: lookupError } = await admin
+      .from("profiles")
+      .select("tg_id")
+      .eq("id", data.user.id)
+      .maybeSingle();
+    if (lookupError) {
+      return response({ error: "profile_setup_failed" }, 500, allowedOrigin);
+    }
+    if (
+      existingProfile &&
+      String(existingProfile.tg_id) !== String(telegramUser.id)
+    ) {
+      return response({ error: "account_binding_conflict" }, 409, allowedOrigin);
+    }
+
     const { error: profileError } = await admin.from("profiles").upsert({
       id: data.user.id,
       tg_id: telegramUser.id,
       display_name: (telegramUser.first_name ?? "").slice(0, 60) || null,
-    }, { onConflict: "id", ignoreDuplicates: true });
+    }, { onConflict: "id" });
     if (profileError) {
       return response({ error: "profile_setup_failed" }, 500, allowedOrigin);
     }
