@@ -11,6 +11,10 @@ alter table public.app_auth_sessions enable row level security;
 revoke all on public.app_auth_sessions from public, anon, authenticated;
 grant usage on schema public to supabase_auth_admin;
 grant select, insert on public.app_auth_sessions to supabase_auth_admin;
+create policy app_auth_sessions_auth_admin_select on public.app_auth_sessions
+  for select to supabase_auth_admin using (true);
+create policy app_auth_sessions_auth_admin_insert on public.app_auth_sessions
+  for insert to supabase_auth_admin with check (true);
 
 create function public.app_session_token_hook(event jsonb)
 returns jsonb
