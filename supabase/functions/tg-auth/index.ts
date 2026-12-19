@@ -124,7 +124,7 @@ Deno.serve(async (req: Request) => {
       .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
       .map(([key, value]) => `${key}=${value}`)
       .join("\n");
-    const secret = await hmac(enc.encode("WebAppData"), requiredEnv("BOT_TOKEN"));
+    const secret = await hmac(enc.encode(requiredEnv("BOT_TOKEN")), "WebAppData");
     const calculatedHash = toHex(await hmac(secret, dataCheckString));
     if (!safeEqualHex(calculatedHash, receivedHash)) {
       return response({ error: "bad_init_data" }, 401, allowedOrigin);
