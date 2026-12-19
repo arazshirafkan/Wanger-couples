@@ -42,6 +42,7 @@ begin
   insert into public.diary_entries(id,couple_id,author_id,visibility,title,body) values(s,ab,a,'shared','t','b'),(p,ab,a,'private','t','b');
   perform t.fails('insert into public.diary_entries(couple_id,author_id,title,body) values('''||ab||''','''||b||''',''x'',''y'')');
   perform t.as_user(b);
+  perform t.ok(t.n('select 1 from public.profiles where id='''||a||'''')=0, 'partner cannot read owner's private profile fields');
   perform t.ok(t.n('select 1 from public.diary_entries where id='''||s||'''')=1, 'partner sees shared entry');
   perform t.ok(t.n('select 1 from public.diary_entries where id='''||p||'''')=0, 'partner cannot see private entry');
   perform t.ok(t.rows('update public.diary_entries set title=''hack'' where id='''||s||'''')=0, 'partner cannot edit shared entry');
