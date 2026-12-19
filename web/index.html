@@ -81,6 +81,39 @@ async function load(){
   TG.expand();
 
   const initData=TG.initData;
+
+  // Cover private content while the Mini App is inactive. On reactivation,
+  // force a fresh launch/auth flow if Telegram supplies different initData.
+  // Telegram does not expose a dedicated initData-changed event.
+  let inactiveCover=null;
+  const lockWhileInactive=()=>{
+    if(inactiveCover)return;
+    inactiveCover=document.createElement("div");
+    inactiveCover.setAttribute("role","status");
+    inactiveCover.setAttribute("aria-live","polite");
+    inactiveCover.textContent="Us is paused while Telegram is inactive.";
+    Object.assign(inactiveCover.style,{
+      position:"fixed",inset:"0",zIndex:"99999",display:"grid",
+      placeItems:"center",padding:"24px",textAlign:"center",
+      background:"var(--bg)",color:"var(--ink)",fontSize:"16px"
+    });
+    document.body.appendChild(inactiveCover);
+  };
+  const unlockAfterActivation=()=>{
+    if(TG.initData!==initData){
+      // A different Telegram launch context must never inherit this session.
+      window.location.reload();
+      return;
+    }
+    inactiveCover?.remove();
+    inactiveCover=null;
+  };
+  if(typeof TG.onEvent==="function"){
+    TG.onEvent("deactivated",lockWhileInactive);
+    TG.onEvent("activated",unlockAfterActivation);
+  }
+
+  const initData=TG.initData;
   if(!initData){
     showGate("Telegram did not provide a valid launch session. Close the app and reopen it from the bot.");
     return;
