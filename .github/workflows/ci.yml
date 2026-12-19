@@ -20,6 +20,18 @@ jobs:
           python-version: "3.12"
       - name: Compile bot
         run: python -m compileall -q bot
+      - name: Check Mini App inline JavaScript syntax
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("web/index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script(?:\\s[^>]*)?>(.*?)</script>", html, re.I | re.S)
+          if not scripts or not scripts[-1].strip():
+              raise SystemExit("No inline Mini App script found")
+          Path("/tmp/wanger-couples-app.js").write_text(scripts[-1], encoding="utf-8")
+          PY
+          node --check /tmp/wanger-couples-app.js
 
   database:
     name: PostgreSQL migration and RLS tests
@@ -48,10 +60,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d wanger_couples_test -v ON_ERROR_STOP=1 -f tests/mock_supabase.sql
-      - name: Apply migration to disposable PostgreSQL
+      - name: Apply migrations to disposable PostgreSQL
         env:
           PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d wanger_couples_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261219000000_core.sql
+        run: |
+          for migration in supabase/migrations/*.sql; do
+            echo "Applying $migration"
+            psql -h localhost -U postgres -d wanger_couples_test -v ON_ERROR_STOP=1 -f "$migration"
+          done
       - name: Run RLS and domain tests
         env:
           PGPASSWORD: postgres
