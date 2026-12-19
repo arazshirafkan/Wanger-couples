@@ -18,6 +18,15 @@ begin
   perform t.as_admin();
   insert into auth.users(id,email) select x,x||'@x' from unnest(array[a,b,c,d,e]) x;
   insert into public.profiles(id,tg_id,display_name) values(a,1,'A'),(b,2,'B'),(c,3,'C'),(d,4,'D'),(e,5,'E');
+  -- Telegram auth replay protection and persistent per-user rate limit.
+  insert into public.telegram_auth_nonces(init_data_hash,tg_id,auth_date)
+    values(repeat('a',64),1,now());
+  perform t.fails('insert into public.telegram_auth_nonces(init_data_hash,tg_id,auth_date) values(repeat(''a'',64),1,now())');
+  for i in 1..10 loop
+    perform t.ok(public.consume_telegram_auth_rate_limit(987654321,10), 'Telegram auth request within rate limit');
+  end loop;
+  perform t.ok(not public.consume_telegram_auth_rate_limit(987654321,10), 'Telegram auth request above rate limit is rejected');
+  perform t.ok(t.n('select 1 from public.telegram_auth_nonces')=1, 'only hashed Telegram initData is stored');
   -- Invitations
   ab := public.create_couple(a);  perform public.create_invitation(a,'h1');  perform public.join_couple(b,'h1');
   perform t.fails('select public.join_couple('''||e||''',''h1'')');                         -- reused token
