@@ -178,7 +178,8 @@ Deno.serve(async (req: Request) => {
     const { error: createError } = await admin.auth.admin.createUser({
       email,
       email_confirm: true,
-      user_metadata: { tg_id: telegramUser.id },
+      // app_metadata is admin-controlled; user_metadata is editable by the account owner.
+      app_metadata: { telegram_tg_id: telegramUser.id },
     });
     if (
       createError &&
@@ -193,7 +194,7 @@ Deno.serve(async (req: Request) => {
       return response({ error: "session_issue_failed" }, 500, allowedOrigin);
     }
 
-    const boundTelegramId = data.user.user_metadata?.tg_id;
+    const boundTelegramId = data.user.app_metadata?.telegram_tg_id;
     if (
       data.user.email?.toLowerCase() !== email ||
       !Number.isSafeInteger(boundTelegramId) ||
