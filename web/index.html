@@ -139,6 +139,17 @@ async function load(){
     }
 
     me=sessionData.user.id;
+
+    // If Supabase later invalidates this session (for example, refresh-token
+    // revocation), immediately clear in-memory app data and return to the gate.
+    sb.auth.onAuthStateChange((event)=>{
+      if(event==="SIGNED_OUT"){
+        me=null;
+        Object.values(S).forEach(items=>items.splice(0,items.length));
+        showGate("Your secure session has ended. Reopen the Mini App from Telegram to sign in again.");
+      }
+    });
+
     $("#fab").style.display="";
     await load();
     render();
