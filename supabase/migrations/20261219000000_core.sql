@@ -72,13 +72,25 @@ create table public.notifications_outbox(
 create index outbox_due on public.notifications_outbox(status, next_attempt_at);
 
 -- Max two ACTIVE members per couple, enforced under a row lock (safe against concurrent joins).
-create function public.enforce_two_members() returns trigger language plpgsql set search_path='' as $$
+create function public.enforce_two_members() returns trigger language plpgsql set search_path='' as $
+declare active_count integer;
 begin
   perform 1 from public.couples where id = new.couple_id for update;
-  if new.left_at is null and (select count(*) from public.couple_members
-      where couple_id = new.couple_id and left_at is null and user_id <> new.user_id) >= 2 then
-    raise exception 'couple_full'; end if;
-  return new; end $$;
+  if new.left_at is null and (
+      tg_op = 'INSERT'
+      or (tg_op = 'UPDATE' and old.left_at is not null)
+  ) then
+    select count(*) into active_count
+      from public.couple_members
+      where couple_id = new.couple_id
+        and left_at is null
+        and (tg_op = 'INSERT' or user_id <> new.user_id);
+    if active_count >= 2 then
+      raise exception 'couple_full';
+    end if;
+  end if;
+  return new;
+end $;
 create trigger two_members before insert or update of left_at on public.couple_members
   for each row execute function public.enforce_two_members();
 
@@ -125,8 +137,19 @@ create policy e_upd on public.events for update using (created_by=(select auth.u
 create policy e_del on public.events for delete using (created_by=(select auth.uid()));
 create policy cy_all on public.cycle_records for all using (user_id=(select auth.uid())) with check (user_id=(select auth.uid()));
 create policy q_sel on public.question_log for select using (public.is_active_member(couple_id));
-create policy a_sel on public.answers for select using (user_id=(select auth.uid()) or (public.is_active_member(couple_id)
-  and exists(select 1 from public.answers x where x.couple_id=answers.couple_id and x.day=answers.day and x.user_id=(select auth.uid()))));
+create function public.has_answer_for_day(p_couple uuid, p_day date) returns boolean
+language sql stable security definer set search_path='' as $
+  select exists(
+    select 1 from public.answers a
+    where a.couple_id = p_couple
+      and a.day = p_day
+      and a.user_id = (select auth.uid())
+  )
+$;
+create policy a_sel on public.answers for select using (
+  user_id = (select auth.uid())
+  or (public.is_active_member(couple_id) and public.has_answer_for_day(couple_id, day))
+);
 create policy a_ins on public.answers for insert with check (user_id=(select auth.uid()) and public.is_active_member(couple_id));
 -- couples, invitations, notifications_outbox: no policies = server (service_role) only.
 
@@ -179,6 +202,9 @@ create function public.create_invitation(p_user uuid, p_hash text, p_ttl interva
 language plpgsql security definer set search_path='' as $$
 declare c uuid; i uuid;
 begin
+  if p_ttl < interval '1 hour' or p_ttl > interval '7 days' then
+    raise exception 'invalid_invitation_ttl';
+  end if;
   select couple_id into c from public.couple_members where user_id=p_user and left_at is null;
   if c is null then raise exception 'not_in_couple'; end if;
   update public.invitations set revoked_at=now() where couple_id=c and used_at is null and revoked_at is null;
@@ -223,7 +249,7 @@ grant select on public.profiles, public.couple_members, public.sharing_consents,
 grant update(display_name,nickname,birthday,tz,locale,photo_path) on public.profiles to authenticated;
 grant select,insert,update,delete on public.diary_entries, public.events, public.cycle_records to authenticated;
 grant select,insert on public.mood_updates, public.answers to authenticated;
-grant execute on function public.is_active_member(uuid), public.shares_couple_with(uuid), public.has_consent(uuid,uuid,text),
+grant execute on function public.is_active_member(uuid), public.shares_couple_with(uuid), public.has_consent(uuid,uuid,text), public.has_answer_for_day(uuid,date),
   public.set_consent(uuid,text,boolean), public.partner_cycle_view(uuid), public.export_my_data() to authenticated;
 grant all on all tables in schema public to service_role;
 grant execute on all functions in schema public to service_role;

@@ -1,40 +1,152 @@
-// Verifies Telegram initData on the server, then returns a one-time token the client exchanges
-// for a REAL Supabase Auth session (supabase.auth.verifyOtp). RLS then uses auth.uid().
 import { createClient } from "npm:@supabase/supabase-js@2";
+
 const enc = new TextEncoder();
-const MAX_AGE_S = 300;
-const cors = { "Access-Control-Allow-Origin": Deno.env.get("ALLOWED_ORIGIN") ?? "*", "Access-Control-Allow-Headers": "content-type,apikey,authorization" };
-async function hmac(key: Uint8Array, msg: string) {
-  const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(msg)));
+const MAX_AGE_SECONDS = 300;
+const MAX_BODY_BYTES = 12_000;
+
+function requiredEnv(name: string): string {
+  const value = Deno.env.get(name);
+  if (!value) throw new Error(`Missing required environment variable: ${name}`);
+  return value;
 }
-const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
-const json = (o: unknown, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...cors, "content-type": "application/json" } });
 
-Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response(null, { headers: cors });
+function corsHeaders(origin: string): HeadersInit {
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "content-type, apikey, authorization",
+    "Vary": "Origin",
+  };
+}
+
+function response(body: unknown, status: number, origin: string): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders(origin), "Content-Type": "application/json" },
+  });
+}
+
+async function hmac(key: Uint8Array, message: string): Promise<Uint8Array> {
+  const imported = await crypto.subtle.importKey(
+    "raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+  );
+  return new Uint8Array(await crypto.subtle.sign("HMAC", imported, enc.encode(message)));
+}
+
+function toHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function safeEqualHex(a: string, b: string): boolean {
+  if (!/^[a-f0-9]{64}$/i.test(b) || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+Deno.serve(async (req: Request) => {
+  let allowedOrigin: string;
   try {
-    const { initData } = await req.json();
-    const p = new URLSearchParams(String(initData ?? ""));
-    const hash = p.get("hash"); p.delete("hash");
-    if (!hash) return json({ error: "bad_init_data" }, 401);
-    const dcs = [...p.entries()].map(([k, v]) => `${k}=${v}`).sort().join("\n");
-    const secret = await hmac(enc.encode("WebAppData"), Deno.env.get("BOT_TOKEN")!);
-    const calc = hex(await hmac(secret, dcs));
-    let diff = calc.length ^ hash.length;                       // constant-time compare
-    for (let i = 0; i < calc.length; i++) diff |= calc.charCodeAt(i) ^ (hash.charCodeAt(i) || 0);
-    if (diff !== 0) return json({ error: "bad_init_data" }, 401);
-    const age = Math.floor(Date.now() / 1000) - Number(p.get("auth_date"));
-    if (!(age >= 0 && age <= MAX_AGE_S)) return json({ error: "expired" }, 401);
-    const u = JSON.parse(p.get("user") ?? "null");
-    if (!u?.id) return json({ error: "no_user" }, 401);
+    allowedOrigin = new URL(requiredEnv("ALLOWED_ORIGIN")).origin;
+  } catch {
+    return new Response("Server configuration error", { status: 500 });
+  }
 
-    const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-    const email = `tg_${u.id}@telegram.invalid`;
-    await admin.auth.admin.createUser({ email, email_confirm: true, user_metadata: { tg_id: u.id } }); // "already exists" is fine
+  const origin = req.headers.get("origin");
+  if (!origin || origin !== allowedOrigin) {
+    return new Response("Forbidden origin", { status: 403 });
+  }
+  if (req.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: corsHeaders(allowedOrigin) });
+  }
+  if (req.method !== "POST") {
+    return response({ error: "method_not_allowed" }, 405, allowedOrigin);
+  }
+
+  try {
+    const rawBody = await req.text();
+    if (enc.encode(rawBody).length > MAX_BODY_BYTES) {
+      return response({ error: "request_too_large" }, 413, allowedOrigin);
+    }
+
+    const body = JSON.parse(rawBody);
+    if (typeof body?.initData !== "string" || body.initData.length === 0) {
+      return response({ error: "bad_request" }, 400, allowedOrigin);
+    }
+
+    const params = new URLSearchParams(body.initData);
+    const entries = [...params.entries()];
+    if (entries.length > 20 || new Set(entries.map(([key]) => key)).size !== entries.length) {
+      return response({ error: "bad_init_data" }, 401, allowedOrigin);
+    }
+
+    const receivedHash = params.get("hash") ?? "";
+    params.delete("hash");
+    const authDate = Number(params.get("auth_date"));
+    if (!Number.isInteger(authDate)) {
+      return response({ error: "bad_init_data" }, 401, allowedOrigin);
+    }
+
+    const dataCheckString = [...params.entries()]
+      .map(([key, value]) => `${key}=${value}`)
+      .sort()
+      .join("\n");
+    const secret = await hmac(enc.encode("WebAppData"), requiredEnv("BOT_TOKEN"));
+    const calculatedHash = toHex(await hmac(secret, dataCheckString));
+    if (!safeEqualHex(calculatedHash, receivedHash)) {
+      return response({ error: "bad_init_data" }, 401, allowedOrigin);
+    }
+
+    const age = Math.floor(Date.now() / 1000) - authDate;
+    if (age < 0 || age > MAX_AGE_SECONDS) {
+      return response({ error: "expired_init_data" }, 401, allowedOrigin);
+    }
+
+    let telegramUser: { id?: number; first_name?: string };
+    try {
+      telegramUser = JSON.parse(params.get("user") ?? "null");
+    } catch {
+      return response({ error: "bad_user" }, 401, allowedOrigin);
+    }
+    if (!Number.isSafeInteger(telegramUser?.id) || Number(telegramUser.id) <= 0) {
+      return response({ error: "bad_user" }, 401, allowedOrigin);
+    }
+
+    const admin = createClient(
+      requiredEnv("SUPABASE_URL"),
+      requiredEnv("SUPABASE_SERVICE_ROLE_KEY"),
+      { auth: { autoRefreshToken: false, persistSession: false } },
+    );
+    const email = `tg_${telegramUser.id}@telegram.invalid`;
+    const { error: createError } = await admin.auth.admin.createUser({
+      email,
+      email_confirm: true,
+      user_metadata: { tg_id: telegramUser.id },
+    });
+    if (createError && !/already (registered|exists)/i.test(createError.message)) {
+      return response({ error: "account_setup_failed" }, 500, allowedOrigin);
+    }
+
     const { data, error } = await admin.auth.admin.generateLink({ type: "magiclink", email });
-    if (error || !data?.user) return json({ error: "link_failed" }, 500);
-    await admin.from("profiles").upsert({ id: data.user.id, tg_id: u.id, display_name: u.first_name ?? null }, { onConflict: "id", ignoreDuplicates: true });
-    return json({ token_hash: data.properties.hashed_token, email });
-  } catch (_e) { return json({ error: "server_error" }, 500); }
+    if (error || !data?.user || !data.properties?.hashed_token) {
+      return response({ error: "session_issue_failed" }, 500, allowedOrigin);
+    }
+
+    const { error: profileError } = await admin.from("profiles").upsert({
+      id: data.user.id,
+      tg_id: telegramUser.id,
+      display_name: (telegramUser.first_name ?? "").slice(0, 60) || null,
+    }, { onConflict: "id", ignoreDuplicates: true });
+    if (profileError) {
+      return response({ error: "profile_setup_failed" }, 500, allowedOrigin);
+    }
+
+    return response({
+      token_hash: data.properties.hashed_token,
+      email,
+      verify_type: "email",
+    }, 200, allowedOrigin);
+  } catch {
+    return response({ error: "server_error" }, 500, allowedOrigin);
+  }
 });

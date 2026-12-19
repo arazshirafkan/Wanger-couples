@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main, security-architecture]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile bot
+        run: python -m compileall -q bot
+
+  database:
+    name: PostgreSQL migration and RLS tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: wanger_couples_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d wanger_couples_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Create test auth roles and schema
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d wanger_couples_test -v ON_ERROR_STOP=1 -f tests/mock_supabase.sql
+      - name: Apply migration to disposable PostgreSQL
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d wanger_couples_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261219000000_core.sql
+      - name: Run RLS and domain tests
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d wanger_couples_test -v ON_ERROR_STOP=1 -f tests/rls_test.sql
