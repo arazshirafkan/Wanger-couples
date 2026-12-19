@@ -83,6 +83,10 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") {
     return response({ error: "method_not_allowed" }, 405, allowedOrigin);
   }
+  const contentType = req.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+  if (contentType !== "application/json") {
+    return response({ error: "unsupported_media_type" }, 415, allowedOrigin);
+  }
 
   try {
     let rawBody: string | null;
