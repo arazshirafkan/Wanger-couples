@@ -105,14 +105,14 @@ create function public.is_active_member(c uuid) returns boolean language sql sta
 create function public.shares_couple_with(u uuid) returns boolean language sql stable security definer set search_path='' as $$
   select exists(select 1 from public.couple_members a join public.couple_members b on a.couple_id=b.couple_id
     where a.user_id=(select auth.uid()) and b.user_id=u and a.left_at is null and b.left_at is null) $$;
-create function public.has_consent(u uuid, c uuid, s text) returns boolean language sql stable security definer set search_path='' as $
-  select exists(select 1 from public.sharing_consents where user_id=u and couple_id=c and scope=s and granted) $;
+create function public.has_consent(u uuid, c uuid, s text) returns boolean language sql stable security definer set search_path='' as $function$
+  select exists(select 1 from public.sharing_consents where user_id=u and couple_id=c and scope=s and granted) $function$;
 -- Exposes consent only to an active member of the same couple, and only for an active partner.
-create function public.can_view_mood(u uuid, c uuid) returns boolean language sql stable security definer set search_path='' as $
+create function public.can_view_mood(u uuid, c uuid) returns boolean language sql stable security definer set search_path='' as $function$
   select public.is_active_member(c)
     and exists(select 1 from public.couple_members m
       where m.couple_id=c and m.user_id=u and m.left_at is null)
-    and public.has_consent(u,c,'mood') $;
+    and public.has_consent(u,c,'mood') $function$;
 
 alter table public.profiles enable row level security;
 alter table public.couples enable row level security;
