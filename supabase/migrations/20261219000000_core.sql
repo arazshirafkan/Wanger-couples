@@ -253,3 +253,47 @@ grant execute on function public.is_active_member(uuid), public.shares_couple_wi
   public.set_consent(uuid,text,boolean), public.partner_cycle_view(uuid), public.export_my_data() to authenticated;
 grant all on all tables in schema public to service_role;
 grant execute on all functions in schema public to service_role;
+
+
+-- Telegram WebApp authentication abuse controls. Only the trusted Edge Function
+-- (service_role) may access these records; raw initData is never stored.
+create table public.telegram_auth_nonces(
+  init_data_hash text primary key check (init_data_hash ~ '^[a-f0-9]{64}$'),
+  tg_id bigint not null,
+  auth_date timestamptz not null,
+  created_at timestamptz not null default now()
+);
+create index telegram_auth_nonces_created_at on public.telegram_auth_nonces(created_at);
+alter table public.telegram_auth_nonces enable row level security;
+
+create table public.telegram_auth_rate_limits(
+  tg_id bigint not null,
+  window_start timestamptz not null,
+  request_count integer not null check (request_count between 1 and 10),
+  primary key(tg_id, window_start)
+);
+alter table public.telegram_auth_rate_limits enable row level security;
+
+create function public.consume_telegram_auth_rate_limit(p_tg_id bigint, p_limit integer default 10)
+returns boolean language plpgsql security definer set search_path='' as $$
+declare bucket timestamptz; accepted boolean;
+begin
+  if p_tg_id <= 0 or p_limit < 1 or p_limit > 10 then
+    raise exception 'invalid_rate_limit_arguments';
+  end if;
+  bucket := to_timestamp(floor(extract(epoch from now()) / 300) * 300);
+  insert into public.telegram_auth_rate_limits(tg_id, window_start, request_count)
+    values(p_tg_id, bucket, 1)
+    on conflict(tg_id, window_start) do update
+      set request_count = public.telegram_auth_rate_limits.request_count + 1
+      where public.telegram_auth_rate_limits.request_count < p_limit
+    returning true into accepted;
+  delete from public.telegram_auth_rate_limits where window_start < now() - interval '1 day';
+  delete from public.telegram_auth_nonces where created_at < now() - interval '1 day';
+  return coalesce(accepted, false);
+end $$;
+
+revoke all on public.telegram_auth_nonces, public.telegram_auth_rate_limits from anon, authenticated;
+revoke execute on function public.consume_telegram_auth_rate_limit(bigint,integer) from public, anon, authenticated;
+grant all on public.telegram_auth_nonces, public.telegram_auth_rate_limits to service_role;
+grant execute on function public.consume_telegram_auth_rate_limit(bigint,integer) to service_role;
