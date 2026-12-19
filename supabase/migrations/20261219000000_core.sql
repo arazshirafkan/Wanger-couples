@@ -121,7 +121,8 @@ alter table public.question_log enable row level security;
 alter table public.answers enable row level security;
 alter table public.notifications_outbox enable row level security;
 
-create policy p_sel on public.profiles for select using (id=(select auth.uid()) or public.shares_couple_with(id));
+-- Profile rows contain private fields (birthday, timezone, Telegram ID); expose only the owner's row.
+create policy p_sel on public.profiles for select using (id=(select auth.uid()));
 create policy p_upd on public.profiles for update using (id=(select auth.uid())) with check (id=(select auth.uid()));
 create policy m_sel on public.couple_members for select using (user_id=(select auth.uid()) or public.is_active_member(couple_id));
 create policy c_sel on public.sharing_consents for select using (user_id=(select auth.uid()));
