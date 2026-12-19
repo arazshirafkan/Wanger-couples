@@ -3,6 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 const enc = new TextEncoder();
 const MAX_AGE_SECONDS = 300;
 const MAX_BODY_BYTES = 12_000;
+const AUTH_RATE_LIMIT = 10;
 
 function requiredEnv(name: string): string {
   const value = Deno.env.get(name);
@@ -117,6 +118,32 @@ Deno.serve(async (req: Request) => {
       requiredEnv("SERVICE_ROLE_KEY"),
       { auth: { autoRefreshToken: false, persistSession: false } },
     );
+    const rateLimit = await admin.rpc("consume_telegram_auth_rate_limit", {
+      p_tg_id: telegramUser.id,
+      p_limit: AUTH_RATE_LIMIT,
+    });
+    if (rateLimit.error) {
+      return response({ error: "auth_temporarily_unavailable" }, 503, allowedOrigin);
+    }
+    if (rateLimit.data !== true) {
+      return response({ error: "rate_limited" }, 429, allowedOrigin);
+    }
+
+    const initDataHash = toHex(new Uint8Array(await crypto.subtle.digest(
+      "SHA-256", enc.encode(body.initData),
+    )));
+    const { error: replayError } = await admin.from("telegram_auth_nonces").insert({
+      init_data_hash: initDataHash,
+      tg_id: telegramUser.id,
+      auth_date: new Date(authDate * 1000).toISOString(),
+    });
+    if (replayError?.code === "23505") {
+      return response({ error: "init_data_replayed" }, 409, allowedOrigin);
+    }
+    if (replayError) {
+      return response({ error: "auth_temporarily_unavailable" }, 503, allowedOrigin);
+    }
+
     const email = `tg_${telegramUser.id}@telegram.invalid`;
     const { error: createError } = await admin.auth.admin.createUser({
       email,
