@@ -22,7 +22,7 @@ function corsHeaders(origin: string): HeadersInit {
 function response(body: unknown, status: number, origin: string): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders(origin), "Content-Type": "application/json" },
+    headers: { ...corsHeaders(origin), "Content-Type": "application/json", "Cache-Control": "no-store" },
   });
 }
 
@@ -144,7 +144,7 @@ Deno.serve(async (req: Request) => {
     return response({
       token_hash: data.properties.hashed_token,
       email,
-      verify_type: "email",
+      verify_type: data.properties.verification_type,
     }, 200, allowedOrigin);
   } catch {
     return response({ error: "server_error" }, 500, allowedOrigin);
