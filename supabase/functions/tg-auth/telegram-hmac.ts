@@ -19,3 +19,18 @@ export async function hmacSha256(key: Uint8Array, message: string): Promise<Uint
 export function deriveTelegramSecret(botToken: string): Promise<Uint8Array> {
   return hmacSha256(encoder.encode("WebAppData"), botToken);
 }
+
+
+/** Confirm that an Auth user is bound to the expected Telegram identity.
+ * Only admin-controlled app_metadata is trusted; user_metadata is user-editable.
+ */
+export function isTelegramAccountBound(
+  user: { email?: string | null; app_metadata?: Record<string, unknown> | null },
+  expectedEmail: string,
+  telegramId: number,
+): boolean {
+  const boundTelegramId = user.app_metadata?.telegram_tg_id;
+  return user.email?.toLowerCase() === expectedEmail.toLowerCase()
+    && Number.isSafeInteger(boundTelegramId)
+    && boundTelegramId === telegramId;
+}
