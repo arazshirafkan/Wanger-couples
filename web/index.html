@@ -53,24 +53,18 @@ function toast(t){const e=document.createElement("div");e.className="toast";e.te
 const SB_URL="https://solxcwqrlwixgrchcety.supabase.co";
 const SB_KEY="sb_publishable_BiwYOaSeJttrSHree0LDtg_xE9YlTAZ";
 const AUTH_URL=SB_URL+"/functions/v1/tg-auth";
-let dataSyncReady=false;
-
 function showGate(message){
   $("#app").innerHTML='<div class="card"><h1>Us 💞</h1><p class="mute">'+esc(message)+'</p></div>';
   $("#bar").innerHTML="";
   $("#fab").style.display="none";
 }
 async function put(n,id,data){
-  if(!dataSyncReady){
-    toast("Secure data sync is not connected yet");
-    return false;
-  }
   const i=S[n].findIndex(x=>x.id==id),o={id:String(id),...data};
   i<0?S[n].push(o):S[n][i]=o;
   render();
   // Persistence is intentionally disabled until each feature is mapped to
   // the new RLS-protected schema. Never fall back to the legacy docs table.
-  toast("Saved locally for this session only");
+  toast("Saved for this session only");
   return true;
 }
 async function load(){
@@ -131,16 +125,9 @@ async function load(){
     }
 
     me=sessionData.user.id;
-    dataSyncReady=false;
     $("#fab").style.display="";
     await load();
     render();
-
-    const notice=document.createElement("div");
-    notice.className="card";
-    notice.style.border="1px solid var(--acc)";
-    notice.innerHTML="<b>Secure sign-in is active.</b><div class=\"mute\">Data synchronization is not enabled yet. Do not enter real or private information until the database integration is completed.</div>";
-    $("#app").prepend(notice);
   }catch(error){
     console.error("Mini App authentication failed:",error);
     showGate(error instanceof Error?error.message:"Secure sign-in failed. Please reopen the app.");
@@ -218,7 +205,7 @@ function diary(){
 function render(){
   const a=$("#app"),f=document.activeElement;
   if(f&&f.id==="q")return;
-  a.innerHTML={home,status,events,diary}[tab]();
+  a.innerHTML='<div class="card" style="border:1px solid var(--acc)"><b>Secure sign-in is active.</b><div class="mute">Data synchronization is not enabled yet. This is a temporary preview. Do not enter real or private information.</div></div>'+{home,status,events,diary}[tab]();
   $("#bar").innerHTML=[["home","🏠","Home"],["status","🙂","Status"],["events","🗓️","Events"],["diary","📖","Diary"]].map(x=>'<button class="'+(tab===x[0]?"on":"")+'" data-t="'+x[0]+'"><b>'+x[1]+'</b>'+x[2]+'</button>').join("");
   $("#fab").textContent={home:"📷",status:"💬",events:"🗓️",diary:"📖"}[tab];
   wire();
