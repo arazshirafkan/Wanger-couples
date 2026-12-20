@@ -157,7 +157,7 @@ Deno.serve(async (req: Request) => {
     });
     if (rateLimit.error) {
       console.error("tg-auth database operation failed", { stage: diagnosticStage, code: rateLimit.error.code ?? "unknown" });
-      return response({ error: "auth_temporarily_unavailable" }, 503, allowedOrigin);
+      return response({ error: "auth_temporarily_unavailable", diagnostic: { stage: diagnosticStage, code: rateLimit.error.code ?? "unknown" } }, 503, allowedOrigin);
     }
     if (rateLimit.data !== true) {
       return response({ error: "rate_limited" }, 429, allowedOrigin);
@@ -178,7 +178,7 @@ Deno.serve(async (req: Request) => {
     }
     if (replayError) {
       console.error("tg-auth database operation failed", { stage: diagnosticStage, code: replayError.code ?? "unknown" });
-      return response({ error: "auth_temporarily_unavailable" }, 503, allowedOrigin);
+      return response({ error: "auth_temporarily_unavailable", diagnostic: { stage: diagnosticStage, code: replayError.code ?? "unknown" } }, 503, allowedOrigin);
     }
 
     // Reserve this signed Telegram launch before creating any Supabase auth link.
