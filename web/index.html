@@ -299,8 +299,8 @@ function wire(){
   if(tab==="status"){
     pick(a=document,"#mg .m");pick(document,"#ag .chip");
     g("share").onclick=async()=>{const m=document.querySelector("#mg .m.on");if(!m)return toast("Pick a mood first");
-      const ac=document.querySelector("#ag .chip.on");
-      const saved=await put("status",me,{emoji:m.dataset.e,label:m.dataset.v,act:ac?ac.dataset.v:"",note:g("nt").value.trim(),share:g("mshare").checked});if(saved){tab="home";render()}}}
+      const ac=document.querySelector("#ag .chip.on"),saveButton=g("share");saveButton.disabled=true;saveButton.textContent="Saving…";
+      const saved=await put("status",me,{emoji:m.dataset.e,label:m.dataset.v,act:ac?ac.dataset.v:"",note:g("nt").value.trim(),share:g("mshare").checked});if(saved){tab="home";render()}else{saveButton.disabled=false;saveButton.textContent="Save Status"}}}
   if(tab==="events")document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{evTab=b.dataset.t;render()});
   if(tab==="diary"){
     const q=g("q");q.oninput=()=>{window._q=q.value;const p=q.selectionStart;render2()};
