@@ -1,0 +1,40 @@
+name: Operational data retention
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wanger-couples-retention
+  cancel-in-progress: false
+
+jobs:
+  purge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Invoke bounded retention function
+        env:
+          SUPABASE_URL: \${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: \${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "\${SUPABASE_URL}" || -z "\${SUPABASE_SERVICE_ROLE_KEY}" ]]; then
+            echo "::error::Configure SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY repository secrets."
+            exit 1
+          fi
+          case "\${SUPABASE_URL}" in
+            https://*) ;;
+            *) echo "::error::SUPABASE_URL must use HTTPS."; exit 1 ;;
+          esac
+          curl --silent --show-error --fail --max-time 30 \\
+            --request POST "\${SUPABASE_URL}/rest/v1/rpc/purge_expired_operational_data" \\
+            --header "apikey: \${SUPABASE_SERVICE_ROLE_KEY}" \\
+            --header "Authorization: Bearer \${SUPABASE_SERVICE_ROLE_KEY}" \\
+            --header "Content-Type: application/json" \\
+            --data '{}'
