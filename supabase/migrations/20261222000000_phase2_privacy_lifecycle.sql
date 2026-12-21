@@ -349,7 +349,7 @@ as $$
 begin
   if not exists(
     select 1 from public.couple_members
-    where couple_id=old.couple_id and left_at is null
+    where couple_id=old.couple_id
   ) then
     delete from public.couples where id=old.couple_id;
   end if;
