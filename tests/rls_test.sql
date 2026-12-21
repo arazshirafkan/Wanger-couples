@@ -212,7 +212,7 @@ begin
   perform t.ok((public.get_daily_question()->>'answered_by_me')='false', 'daily question begins unanswered');
   perform public.submit_daily_answer('mine');
   perform t.ok((public.get_daily_question()->>'answered_by_me')='true', 'answer submission marks only the caller complete');
-  perform t.ok(public.get_daily_question()->'partner_answer' is null, 'first answer is not returned before partner responds');
+  perform t.ok(public.get_daily_question()->>'partner_answer' is null, 'first answer is not returned before partner responds');
   perform t.fails('select public.submit_daily_answer(''again'')');
   perform t.as_user(b);
   perform t.ok(t.n('select 1 from public.answers')=0, 'partner answer remains hidden while only one person answered');
