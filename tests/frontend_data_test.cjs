@@ -164,3 +164,21 @@ test("settings use one validated server-side preferences RPC", async () => {
     args: { p_timezone: "Europe/Paris", p_locale: "fa", p_relationship_start_date: null }
   }]);
 });
+
+
+test("profile edits do not reset existing locale or timezone", async () => {
+  let payload;
+  const client = {
+    from() {
+      return {
+        update(value) {
+          payload = value;
+          return { eq: async () => ({ data: null, error: null }) };
+        }
+      };
+    }
+  };
+  await data.save(client, "user-a", null, "profile", { name: "A", nick: "B", bday: "2000-01-01" });
+  assert.equal(Object.hasOwn(payload, "tz"), false);
+  assert.equal(Object.hasOwn(payload, "locale"), false);
+});
