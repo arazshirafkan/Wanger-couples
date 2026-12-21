@@ -97,6 +97,24 @@ create policy daily_questions_read on public.daily_questions
 revoke all on public.question_categories,public.daily_questions from anon,authenticated;
 grant select on public.question_categories,public.daily_questions to authenticated;
 
+-- New couples inherit the creator's profile timezone instead of silently defaulting to UTC.
+create or replace function public.create_couple(p_user uuid) returns uuid
+language plpgsql security definer set search_path='' as $
+declare c uuid; tz text;
+begin
+  if exists(select 1 from public.couple_members where user_id=p_user and left_at is null) then
+    raise exception 'already_in_couple';
+  end if;
+  select p.tz into tz from public.profiles p where p.id=p_user;
+  if tz is null or not exists(select 1 from pg_catalog.pg_timezone_names where name=tz) then
+    tz:='UTC';
+  end if;
+  insert into public.couples(question_timezone) values(tz) returning id into c;
+  insert into public.couple_members(couple_id,user_id) values(c,p_user);
+  return c;
+end
+$;
+
 -- The question day is a date in the couple's explicitly configured IANA timezone.
 create or replace function public.ensure_daily_question(p_couple uuid,p_now timestamptz default now())
 returns date
