@@ -109,6 +109,53 @@ $$;
 revoke all on function public.leave_my_couple() from public, anon;
 grant execute on function public.leave_my_couple() to authenticated;
 
+-- Preserve each join/leave transition even if the same couple is later rejoined.
+create table public.relationship_membership_events (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  couple_id uuid not null references public.couples(id) on delete cascade,
+  event text not null check (event in ('joined','left')),
+  occurred_at timestamptz not null default now()
+);
+create index relationship_membership_events_owner_time
+  on public.relationship_membership_events(user_id, occurred_at desc);
+alter table public.relationship_membership_events enable row level security;
+create policy relationship_events_owner_read on public.relationship_membership_events
+  for select using (user_id=(select auth.uid()));
+revoke all on public.relationship_membership_events from anon, authenticated;
+grant select on public.relationship_membership_events to authenticated;
+
+create or replace function public.log_relationship_membership_event()
+returns trigger
+language plpgsql
+security definer
+set search_path=''
+as $
+begin
+  if tg_op='INSERT' then
+    insert into public.relationship_membership_events(user_id,couple_id,event,occurred_at)
+    values(new.user_id,new.couple_id,'joined',new.joined_at);
+  elsif old.left_at is null and new.left_at is not null then
+    insert into public.relationship_membership_events(user_id,couple_id,event)
+    values(new.user_id,new.couple_id,'left');
+  elsif old.left_at is not null and new.left_at is null then
+    insert into public.relationship_membership_events(user_id,couple_id,event,occurred_at)
+    values(new.user_id,new.couple_id,'joined',new.joined_at);
+  end if;
+  return new;
+end
+$;
+create trigger relationship_membership_event_log
+after insert or update of left_at on public.couple_members
+for each row execute function public.log_relationship_membership_event();
+revoke all on function public.log_relationship_membership_event() from public, anon, authenticated;
+
+-- Backfill the currently represented membership state for pre-Phase-2 users.
+insert into public.relationship_membership_events(user_id,couple_id,event,occurred_at)
+select user_id,couple_id,'joined',joined_at from public.couple_members
+union all
+select user_id,couple_id,'left',left_at from public.couple_members where left_at is not null;
+
 -- Safe historical views used by data export; raw invitation token hashes stay private.
 create or replace function public.get_my_invitation_history()
 returns jsonb
@@ -135,16 +182,14 @@ security definer
 set search_path=''
 as $$
   select coalesce(jsonb_agg(jsonb_build_object(
-    'couple_id',m.couple_id,
+    'couple_id',h.couple_id,
+    'event',h.event,
     'relationship_start_date',c.relationship_start_date,
-    'joined_at',m.joined_at,
-    'left_at',m.left_at,
-    'active_member_count',(select count(*) from public.couple_members active
-      where active.couple_id=m.couple_id and active.left_at is null)
-  ) order by m.joined_at),'[]'::jsonb)
-  from public.couple_members m
-  join public.couples c on c.id=m.couple_id
-  where m.user_id=(select auth.uid())
+    'occurred_at',h.occurred_at
+  ) order by h.occurred_at),'[]'::jsonb)
+  from public.relationship_membership_events h
+  join public.couples c on c.id=h.couple_id
+  where h.user_id=(select auth.uid())
 $$;
 revoke all on function public.get_my_relationship_history() from public, anon;
 grant execute on function public.get_my_relationship_history() to authenticated;
