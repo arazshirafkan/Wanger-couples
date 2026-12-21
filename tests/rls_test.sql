@@ -98,12 +98,6 @@ begin
     'both active partners can send independent daily signals');
   perform t.as_user(e);
   perform t.fails('select public.send_miss_you()');
-  perform t.as_user(a);
-  insert into public.events(couple_id,created_by,title,event_date,event_type)
-    values(ab,a,'Birthday',current_date+30,'birthday');
-  perform t.ok((select count(*)=1 from public.events
-    where couple_id=ab and event_type='birthday'),
-    'birthday and anniversary event types are stored on shared couple events');
   perform t.as_user(e);
   perform t.ok(
     (select count(*) from public.get_couple_context())=0,
@@ -130,7 +124,12 @@ begin
   perform t.ok(t.n('select 1 from public.events')=0, 'empty event list before insert');
   perform t.as_user(a);
   insert into public.events(couple_id,created_by,title,event_date) values(ab,a,'Anniversary',current_date+30);
+  insert into public.events(couple_id,created_by,title,event_date,event_type)
+    values(ab,a,'Birthday',current_date+45,'birthday');
   perform t.as_user(b);
+  perform t.ok((select count(*)=1 from public.events
+    where couple_id=ab and event_type='birthday'),
+    'birthday and anniversary event types are stored on shared couple events');
   perform t.ok(t.n('select 1 from public.events where title=''Anniversary''')=1, 'active partner can read couple event');
   perform t.ok(t.rows('update public.events set title=''tampered'' where title=''Anniversary''')=0, 'partner cannot edit another member event');
   perform t.as_user(c);
