@@ -55,7 +55,7 @@
       }:null,
       relationshipStartDate:context&&context.relationship_start_date||"",
       status:[],cycle:null,events:[],diary:[],consents:[],consentHistory:[],
-      partnerCycle:null,missYou:{my_count:0,partner_count:0,sent_today:false},lifecycle:unwrap(lifecycleR)||null
+      partnerCycle:null,missYou:{my_count:0,partner_count:0,sent_today:false},lifecycle:unwrap(lifecycleR)||null,dailyQuestion:null
     };
     if(!state.coupleId){
       if(state.profile.photoPath){
@@ -66,7 +66,7 @@
       }
       return state;
     }
-    const [eventsR,diaryR,moodsR,cycleR,consentsR,partnerCycleR,historyR,missYouR]=await Promise.all([
+    const [eventsR,diaryR,moodsR,cycleR,consentsR,partnerCycleR,historyR,missYouR,dailyQuestionR]=await Promise.all([
       client.from("events").select("id,title,event_date,icon,event_type,created_by,created_at")
         .eq("couple_id",state.coupleId).order("event_date",{ascending:true}),
       client.from("diary_entries").select("id,title,body,category,mood,visibility,author_id,created_at")
@@ -82,7 +82,8 @@
         .select("scope,granted,occurred_at")
         .eq("user_id",userId).eq("couple_id",state.coupleId)
         .order("occurred_at",{ascending:false}).limit(50),
-      client.rpc("get_miss_you_counts")
+      client.rpc("get_miss_you_counts"),
+      client.rpc("get_daily_question")
     ]);
     const events=unwrap(eventsR)||[];
     const diary=unwrap(diaryR)||[];
@@ -95,6 +96,7 @@
     state.consentHistory=unwrap(historyR)||[];
     const missRows=unwrap(missYouR)||[];
     state.missYou=Array.isArray(missRows)?(missRows[0]||state.missYou):missRows;
+    state.dailyQuestion=unwrap(dailyQuestionR)||null;
     const photoPaths=[
       [state.profile,"photoPath"],
       [state.partnerProfile,"photoPath"]
@@ -174,6 +176,17 @@
   async function sendMissYou(client){
     return unwrap(await client.rpc("send_miss_you"));
   }
+  async function submitDailyAnswer(client,body){
+    const text=String(body||"").trim();
+    if(!text||text.length>2000)throw new Error("answer_invalid");
+    return unwrap(await client.rpc("submit_daily_answer",{p_body:text}));
+  }
+  async function setQuestionPreferences(client,timezone,deliveryTime,enabled){
+    if(!timezone||!/^([01]\d|2[0-3]):[0-5]\d$/.test(deliveryTime||""))throw new Error("question_preferences_invalid");
+    return unwrap(await client.rpc("set_question_preferences",{
+      p_timezone:timezone,p_delivery_time:deliveryTime+":00",p_enabled:!!enabled
+    }));
+  }
   async function setConsent(client,coupleId,scope,granted){
     if(!coupleId)throw new Error("couple_required");
     return unwrap(await client.rpc("set_consent",{
@@ -220,7 +233,7 @@
     return {cleanupWarning};
   }
   const api={load,save,setConsent,revokeInvitation,leaveCouple,exportMyData,
-    uploadProfilePhoto,removeProfilePhoto,mapMoodRows,mapDiaryRows,mapEventRows,sendMissYou};
+    uploadProfilePhoto,removeProfilePhoto,mapMoodRows,mapDiaryRows,mapEventRows,sendMissYou,submitDailyAnswer,setQuestionPreferences};
   root.WangerData=api;
   if(typeof module!=="undefined"&&module.exports) module.exports=api;
 })(typeof window!=="undefined"?window:globalThis);
