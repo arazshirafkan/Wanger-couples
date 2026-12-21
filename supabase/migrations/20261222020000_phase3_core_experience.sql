@@ -16,11 +16,8 @@ create index if not exists miss_you_signals_couple_day
   on public.miss_you_signals(couple_id,local_day desc);
 alter table public.miss_you_signals enable row level security;
 drop policy if exists miss_you_select on public.miss_you_signals;
-create policy miss_you_select on public.miss_you_signals for select using (
-  public.is_active_member(couple_id)
-);
+-- No direct table reads: the aggregate-only RPCs are the sole authenticated interface.
 revoke all on public.miss_you_signals from anon, authenticated;
-grant select on public.miss_you_signals to authenticated;
 
 create or replace function public.get_miss_you_counts()
 returns table(my_count bigint, partner_count bigint, sent_today boolean)
