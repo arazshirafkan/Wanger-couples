@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, security-architecture, frontend-auth-integration, phase-0-stabilization, phase-1-persistence, phase-2-privacy-lifecycle, phase-3-core-experience, phase-3-4-integration, phase-4-daily-questions]
+    branches: [main, security-architecture, frontend-auth-integration, phase-0-stabilization, phase-1-persistence, phase-2-privacy-lifecycle, phase-3-core-experience, phase-3-4-integration, phase-4-daily-questions, phase-5-notification-delivery, phase-5-integration]
   pull_request:
-    branches: [main, phase-0-stabilization, phase-1-persistence, phase-2-privacy-lifecycle, phase-3-core-experience, phase-4-daily-questions]
+    branches: [main, phase-0-stabilization, phase-1-persistence, phase-2-privacy-lifecycle, phase-4-daily-questions, phase-5-notification-delivery]
 
 concurrency:
   group: wanger-couples-ci-${{ github.event.pull_request.head.ref || github.ref }}-${{ github.sha }}
@@ -24,6 +24,8 @@ jobs:
           python-version: "3.12"
       - name: Compile bot
         run: python -m compileall -q bot
+      - name: Test notification quiet-hour calculations
+        run: python -m unittest discover -s tests -p 'test_*.py'
       - name: Check Mini App inline JavaScript syntax
         run: |
           python - <<'PY'
