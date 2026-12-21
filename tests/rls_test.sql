@@ -93,6 +93,10 @@ begin
   perform t.as_anon(); perform t.fails('select * from public.profiles'); perform t.fails('select * from public.diary_entries');
   -- Cycle: raw data owner-only; partner view needs consent; revocable
   perform t.as_user(a); insert into public.cycle_records(user_id,period_start,cycle_length) values(a,current_date-3,30);
+  perform t.fails(format(
+    'insert into public.cycle_records(user_id,period_start,cycle_length) values(%L,%L,28)',
+    a, current_date + 1
+  ));
   perform t.as_user(b);
   perform t.ok(t.n('select 1 from public.cycle_records')=0, 'partner cannot read raw cycle data');
   perform t.ok(t.n('select * from public.partner_cycle_view('''||ab||''')')=0, 'no cycle view without consent (default off)');
