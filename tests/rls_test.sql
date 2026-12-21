@@ -226,6 +226,16 @@ begin
   perform t.ok((select count(*) from public.notifications_outbox where dedupe_key in ('old-sent','old-dead'))=0,
     'retention removes old outbox delivery metadata');
 
+  -- An inactive relationship container remains while any former member account exists.
+  perform t.as_admin();
+  perform public.leave_couple(c);
+  perform public.leave_couple(d);
+  delete from auth.users where id=c;
+  perform t.ok((select count(*) from public.couples where id=cd)=1,
+    'deleting one former partner does not erase the other partner relationship history');
+  perform t.ok((select count(*) from public.couple_members where couple_id=cd and user_id=d)=1,
+    'the remaining former member retains their relationship history');
+
   -- Leaving keeps ownership; deleting the account purges private data only.
   -- Both partners' grants must be revoked so consent cannot silently revive after rejoining.
   perform t.as_user(b); perform public.set_consent(ab,'notification_details',true);
