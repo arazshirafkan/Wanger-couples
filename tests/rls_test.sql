@@ -201,7 +201,7 @@ begin
     'data export includes the caller profile');
   perform t.ok(jsonb_array_length(public.export_my_data()->'diary')=2,
     'data export includes own private and shared diary entries');
-  perform t.ok(jsonb_array_length(public.export_my_data()->'events')=1,
+  perform t.ok(jsonb_array_length(public.export_my_data()->'events')=2,
     'data export includes accessible couple events');
   perform t.ok(public.export_my_data() ? 'consent_history',
     'data export includes consent history');
