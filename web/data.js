@@ -25,7 +25,7 @@
   function mapEventRows(rows){
     return (rows||[]).map(row=>({
       id:row.id,title:row.title,date:row.event_date,icon:row.icon||"🎂",
-      uid:row.created_by,ts:Date.parse(row.created_at)
+      type:row.event_type||"custom",uid:row.created_by,ts:Date.parse(row.created_at)
     }));
   }
   async function load(client,userId){
@@ -55,7 +55,7 @@
       }:null,
       relationshipStartDate:context&&context.relationship_start_date||"",
       status:[],cycle:null,events:[],diary:[],consents:[],consentHistory:[],
-      partnerCycle:null,lifecycle:unwrap(lifecycleR)||null
+      partnerCycle:null,missYou:{my_count:0,partner_count:0,sent_today:false},lifecycle:unwrap(lifecycleR)||null
     };
     if(!state.coupleId){
       if(state.profile.photoPath){
@@ -66,7 +66,7 @@
       }
       return state;
     }
-    const [eventsR,diaryR,moodsR,cycleR,consentsR,partnerCycleR,historyR]=await Promise.all([
+    const [eventsR,diaryR,moodsR,cycleR,consentsR,partnerCycleR,historyR,missYouR]=await Promise.all([
       client.from("events").select("id,title,event_date,icon,created_by,created_at")
         .eq("couple_id",state.coupleId).order("event_date",{ascending:true}),
       client.from("diary_entries").select("id,title,body,category,mood,visibility,author_id,created_at")
@@ -81,7 +81,8 @@
       client.from("sharing_consent_events")
         .select("scope,granted,occurred_at")
         .eq("user_id",userId).eq("couple_id",state.coupleId)
-        .order("occurred_at",{ascending:false}).limit(50)
+        .order("occurred_at",{ascending:false}).limit(50),
+      client.rpc("get_miss_you_counts")
     ]);
     const events=unwrap(eventsR)||[];
     const diary=unwrap(diaryR)||[];
@@ -92,6 +93,8 @@
     state.status=mapMoodRows(moods);
     state.consents=unwrap(consentsR)||[];
     state.consentHistory=unwrap(historyR)||[];
+    const missRows=unwrap(missYouR)||[];
+    state.missYou=Array.isArray(missRows)?(missRows[0]||state.missYou):missRows;
     const photoPaths=[
       [state.profile,"photoPath"],
       [state.partnerProfile,"photoPath"]
@@ -113,7 +116,8 @@
   async function save(client,userId,coupleId,kind,data){
     if(kind==="profile"){
       return unwrap(await client.from("profiles").update({
-        display_name:data.name||null,nickname:data.nick||null,birthday:data.bday||null
+        display_name:data.name||null,nickname:data.nick||null,birthday:data.bday||null,
+        tz:data.tz||"UTC",locale:data.locale||"fa"
       }).eq("id",userId));
     }
     if(!coupleId) throw new Error("couple_required");
@@ -136,7 +140,7 @@
     if(kind==="event"){
       return unwrap(await client.from("events").insert({
         couple_id:coupleId,created_by:userId,title:data.title,
-        event_date:data.date,icon:data.icon||null
+        event_date:data.date,icon:data.icon||null,event_type:data.type||"custom"
       }));
     }
     if(kind==="cycle"){
@@ -151,6 +155,11 @@
         p_couple:coupleId,p_scope:"cycle_phase",p_granted:!!data.share
       }));
     }
+    if(kind==="settings"){
+      return unwrap(await client.rpc("update_my_preferences",{
+        p_timezone:data.tz,p_locale:data.locale,p_relationship_start_date:data.since||null
+      }));
+    }
     if(kind==="relationship"){
       return unwrap(await client.rpc("set_relationship_start_date",{
         p_couple:coupleId,p_date:data.since||null
@@ -159,6 +168,9 @@
     throw new Error("unsupported_operation");
   }
 
+  async function sendMissYou(client){
+    return unwrap(await client.rpc("send_miss_you"));
+  }
   async function setConsent(client,coupleId,scope,granted){
     if(!coupleId)throw new Error("couple_required");
     return unwrap(await client.rpc("set_consent",{
@@ -205,7 +217,7 @@
     return {cleanupWarning};
   }
   const api={load,save,setConsent,revokeInvitation,leaveCouple,exportMyData,
-    uploadProfilePhoto,removeProfilePhoto,mapMoodRows,mapDiaryRows,mapEventRows};
+    uploadProfilePhoto,removeProfilePhoto,mapMoodRows,mapDiaryRows,mapEventRows,sendMissYou};
   root.WangerData=api;
   if(typeof module!=="undefined"&&module.exports) module.exports=api;
 })(typeof window!=="undefined"?window:globalThis);
