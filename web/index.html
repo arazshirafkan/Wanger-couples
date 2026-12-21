@@ -217,16 +217,6 @@ function pname(id){if(!id)return "Partner";const m=S.meta.find(x=>x.id==="u"+id)
 function av(id,sz){const m=S.meta.find(x=>x.id==="u"+id)||{},ph=/^(data:image\/|https:\/\/)/.test(m.photo||"")?m.photo:"",st="width:"+sz+"px;height:"+sz+"px;border-radius:50%;flex:none;";return ph?'<img src="'+esc(ph)+'" style="'+st+'object-fit:cover" alt="">':'<div style="'+st+'background:var(--acc);color:#fff;display:grid;place-items:center;font-weight:700">'+esc((m.nick||m.name||"?").slice(0,1))+'</div>'}
 function ago(ts){if(!ts)return "";const m=Math.floor((Date.now()-ts)/6e4);if(m<1)return "just now";if(m<60)return m+" min ago";const h=Math.floor(m/60);if(h<24)return h+" h ago";return Math.floor(h/24)+" days ago"}
 function nextOcc(d){const t=new Date(d+"T00:00"),n=new Date();n.setHours(0,0,0,0);let o=new Date(n.getFullYear(),t.getMonth(),t.getDate());if(o<n)o=new Date(n.getFullYear()+1,t.getMonth(),t.getDate());return {o,days:Math.round((o-n)/864e5)}}
-function phase(c){
-  const d=Math.floor((Date.now()-new Date(c.start+"T00:00"))/864e5),L=+c.len||28,day=((d%L)+L)%L+1;
-  let p;
-  if(day<=5)p=["🩸","Period","She may feel tired or crampy. A warm drink and a gentle message go a long way."];
-  else if(day<=13)p=["🌱","Follicular","Energy is rising. Good time for plans together."];
-  else if(day<=16)p=["✨","Ovulation","Often feeling social and glowing."];
-  else if(day<=L-5)p=["🌙","Luteal","Energy may dip. Keep things calm and sweet."];
-  else p=["🍫","PMS window","Moods can swing. Extra patience, snacks and hugs help."];
-  return {day,L,p};
-}
 function sheet(html,onSave,saveLabel){
   const s=document.createElement("div");s.className="shade";
   s.innerHTML='<div class="sheet">'+html+(onSave?'<button class="btn" id="sv" style="margin-top:12px">'+(saveLabel||"Save")+'</button>':"")+'<button class="btn ghost" id="cl" style="margin-top:10px">Close</button></div>';
