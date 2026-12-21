@@ -164,7 +164,10 @@ begin
   perform t.ok(jsonb_array_length(public.export_my_data()->'invitation_history')>=1,
     'data export includes safe invitation history');
   perform t.ok(
-    not ((public.export_my_data()->'invitations'->0) ? 'token_hash'),
+    not exists(
+      select 1 from jsonb_array_elements(public.export_my_data()->'invitation_history') item
+      where item ? 'token_hash'
+    ),
     'data export never includes invitation token hashes'
   );
 
