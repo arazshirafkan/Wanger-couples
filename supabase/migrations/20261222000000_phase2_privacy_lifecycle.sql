@@ -222,11 +222,6 @@ as $$
     'relationship_history',(select public.get_my_relationship_history()),
     'couple_lifecycle',(select public.get_my_couple_lifecycle()),
     'invitation_history',(select public.get_my_invitation_history()),
-    'invitations',(select coalesce(jsonb_agg(jsonb_build_object(
-        'id',i.id,'couple_id',i.couple_id,'expires_at',i.expires_at,
-        'used_at',i.used_at,'revoked_at',i.revoked_at
-      )),'[]'::jsonb)
-      from public.invitations i where i.created_by=(select auth.uid())),
     'consents',(select coalesce(jsonb_agg(to_jsonb(c)),'[]'::jsonb)
       from public.sharing_consents c where c.user_id=(select auth.uid())),
     'consent_history',(select coalesce(jsonb_agg(to_jsonb(h)),'[]'::jsonb)
