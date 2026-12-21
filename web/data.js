@@ -57,7 +57,15 @@
       status:[],cycle:null,events:[],diary:[],consents:[],consentHistory:[],
       partnerCycle:null,lifecycle:unwrap(lifecycleR)||null
     };
-    if(!state.coupleId) return state;
+    if(!state.coupleId){
+      if(state.profile.photoPath){
+        try{
+          const signed=unwrap(await client.storage.from("profile-photos").createSignedUrl(state.profile.photoPath,3600));
+          state.profile.photo=signed&&signed.signedUrl||"";
+        }catch(_){state.profile.photo=""}
+      }
+      return state;
+    }
     const [eventsR,diaryR,moodsR,cycleR,consentsR,partnerCycleR,historyR]=await Promise.all([
       client.from("events").select("id,title,event_date,icon,created_by,created_at")
         .eq("couple_id",state.coupleId).order("event_date",{ascending:true}),
