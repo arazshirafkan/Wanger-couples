@@ -46,11 +46,15 @@ Phase 1 code and database tests are implemented on `phase-1-persistence`. Phase 
 
 ## Phase 3 — Core couple experience
 
-- [ ] Complete Home, Mood, Diary, Events and Profile flows.
-- [ ] Anniversary and birthday support.
-- [ ] Missing-you counter.
-- [ ] Persian/English localization and timezone behavior.
-- [ ] Mobile accessibility and usability pass.
+- [x] Complete Home, Mood, Diary, Events and Profile flows on the authenticated Supabase adapter.
+- [x] Add recurring shared birthday, anniversary and custom event types.
+- [x] Add a privacy-safe daily miss-you signal, limited to one signal per active member per couple-local day; expose aggregate counts only.
+- [x] Persist fa/en language and IANA timezone preferences; validate timezone names in PostgreSQL and use the selected timezone for date boundaries.
+- [x] Improve mobile accessibility with 44px touch targets, visible focus, keyboard-operable controls, semantic navigation and reduced-motion support.
+- [x] Add frontend adapter tests and PostgreSQL two-user/RLS/domain tests.
+- [ ] Run real Telegram Mini App usability/accessibility acceptance with two disposable accounts; deferred to final integrated test pass.
+
+Phase 3 code and automated database/frontend tests are implemented on `phase-3-core-experience`. Real-device acceptance remains an external release gate and is not represented as passed.
 
 ## Phase 4 — Daily questions
 

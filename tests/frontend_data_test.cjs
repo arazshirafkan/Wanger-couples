@@ -28,10 +28,11 @@ test("diary mapping preserves private visibility and author ownership", () => {
 test("event mapping uses database date and creator fields", () => {
   const mapped = data.mapEventRows([{
     id: "event-1", title: "Anniversary", event_date: "2026-12-21",
-    icon: "❤️", created_by: "user-a", created_at: "2026-12-20T12:00:00Z"
+    icon: "❤️", event_type: "birthday", created_by: "user-a", created_at: "2026-12-20T12:00:00Z"
   }]);
   assert.equal(mapped[0].date, "2026-12-21");
   assert.equal(mapped[0].uid, "user-a");
+  assert.equal(mapped[0].type, "birthday");
 });
 
 test("new diary writes default to private unless sharing is explicitly selected", async () => {
@@ -108,4 +109,76 @@ test("profile photo uploads reject unsupported formats and oversized files", asy
     data.uploadProfilePhoto(client, "user-a", { type: "image/jpeg", size: 5 * 1024 * 1024 + 1 }),
     /photo_too_large/
   );
+});
+
+
+test("profile writes persist locale and IANA timezone", async () => {
+  const calls = [];
+  const client = {
+    from(table) {
+      return {
+        update(payload) {
+          calls.push({ table, payload });
+          return { eq: async (key, value) => ({ data: null, error: null, key, value }) };
+        }
+      };
+    }
+  };
+  await data.save(client, "user-a", null, "profile", {
+    name: "A", nick: "B", bday: "2000-01-01", tz: "Europe/Paris", locale: "fa"
+  });
+  assert.equal(calls[0].payload.tz, "Europe/Paris");
+  assert.equal(calls[0].payload.locale, "fa");
+});
+
+test("event writes preserve birthday and anniversary types", async () => {
+  const calls = [];
+  const client = {
+    from(table) {
+      return { insert(payload) { calls.push({ table, payload }); return Promise.resolve({ data: null, error: null }); } };
+    }
+  };
+  await data.save(client, "user-a", "couple-a", "event", {
+    title: "Kimia's birthday", date: "2027-01-10", type: "birthday"
+  });
+  assert.equal(calls[0].payload.event_type, "birthday");
+});
+
+test("daily miss-you action uses the authenticated RPC without sending partner content", async () => {
+  const calls = [];
+  const client = { rpc(name, args) { calls.push({ name, args }); return Promise.resolve({ data: [{ my_count: 2, partner_count: 3, sent_today: true }], error: null }); } };
+  const result = await data.sendMissYou(client);
+  assert.deepEqual(calls, [{ name: "send_miss_you", args: undefined }]);
+  assert.equal(result[0].sent_today, true);
+});
+
+
+test("settings use one validated server-side preferences RPC", async () => {
+  const calls = [];
+  const client = { rpc(name, args) { calls.push({ name, args }); return Promise.resolve({ data: null, error: null }); } };
+  await data.save(client, "user-a", null, "settings", {
+    tz: "Europe/Paris", locale: "fa", since: null
+  });
+  assert.deepEqual(calls, [{
+    name: "update_my_preferences",
+    args: { p_timezone: "Europe/Paris", p_locale: "fa", p_relationship_start_date: null }
+  }]);
+});
+
+
+test("profile edits do not reset existing locale or timezone", async () => {
+  let payload;
+  const client = {
+    from() {
+      return {
+        update(value) {
+          payload = value;
+          return { eq: async () => ({ data: null, error: null }) };
+        }
+      };
+    }
+  };
+  await data.save(client, "user-a", null, "profile", { name: "A", nick: "B", bday: "2000-01-01" });
+  assert.equal(Object.hasOwn(payload, "tz"), false);
+  assert.equal(Object.hasOwn(payload, "locale"), false);
 });

@@ -35,11 +35,15 @@ nav{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-b
 .ring{width:96px;height:96px;border-radius:50%;display:grid;place-items:center;text-align:center;font-weight:700}
 .toast{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;z-index:20;font-size:14px}
 .empty{text-align:center;color:var(--mute);padding:60px 0}
+button,input,textarea,select,[tabindex]{touch-action:manipulation}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
+.bar button,.chip,.m,.fab,.btn{min-height:44px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
 </style>
 </head>
 <body>
-<main id="app"></main>
-<nav><div class="bar" id="bar"></div><button class="fab" id="fab"></button></nav>
+<main id="app" role="main"></main>
+<nav aria-label="Main navigation"><div class="bar" id="bar" role="tablist" aria-label="Couple sections"></div><button class="fab" id="fab" type="button" aria-label="Add item"></button></nav>
 <script src="./data.js"></script>
 <script>
 const MOODS=[["😍","Feeling Loved"],["🥰","In Love"],["😂","Happy"],["😴","Tired"],["😤","Annoyed"],["🥺","Missing You"],["🤗","Needs a Hug"],["😎","Chill"],["😢","Sad"],["🤒","Not Well"]];
@@ -49,9 +53,101 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 let sb=null,me=null,coupleId=null,partnerId=null,tab="home",evTab="up",syncError="",isLoading=true;const TG=window.Telegram&&Telegram.WebApp;
 const S={status:[],cycle:[],miss:[],events:[],diary:[],meta:[],consents:[],
   consentHistory:[],lifecycle:null,partnerCycle:null};
-const today=()=>new Date().toISOString().slice(0,10);
+const profilePrefs=()=>S.meta.find(x=>x.id==="u"+me)||{};
+const profileTZ=()=>profilePrefs().tz||Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";
+const dateParts=(date,zone)=>{const p=new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date);const o={};p.forEach(x=>o[x.type]=x.value);return o;};
+const today=()=>{const p=dateParts(new Date(),profileTZ());return p.year+"-"+p.month+"-"+p.day;};
 const $=s=>document.querySelector(s);
-function toast(t){const e=document.createElement("div");e.className="toast";e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),2200)}
+const FA_TEXT={
+  "Home":"خانه","Status":"حال من","Events":"رویدادها","Diary":"خاطرات","Settings":"تنظیمات",
+  "Profile":"پروفایل","How are you feeling?":"امروز چه حسی داری؟","Activity":"فعالیت",
+  "Note for your partner":"پیامی برای شریک عاطفی‌ات","Save Status":"ثبت حال من",
+  "Upcoming":"پیش‌رو","Past":"گذشته","New event":"رویداد جدید","Title, e.g. Our anniversary":"عنوان، مثلاً سالگرد ما",
+  "Date type":"نوع مناسبت","Other event":"رویداد دیگر","Birthday":"تولد","Anniversary":"سالگرد",
+  "Repeats every year.":"هر سال تکرار می‌شود.","New entry":"خاطره جدید","Who can read this?":"چه کسی می‌تواند بخواند؟",
+  "Private, only me":"خصوصی، فقط خودم","Shared with my partner":"مشترک با شریک عاطفی‌ام",
+  "Category":"دسته‌بندی","How did you feel?":"چه حسی داشتی؟","Publish":"ثبت خاطره",
+  "Together since":"شروع رابطه از","Language":"زبان","Timezone (IANA)":"منطقه زمانی (IANA)",
+  "Use a timezone such as Europe/Paris or Asia/Tehran.":"منطقه‌ای مانند Europe/Paris یا Asia/Tehran وارد کن.",
+  "Theme":"پوسته","System":"سیستم","Light":"روشن","Dark":"تیره",
+  "Privacy, relationship and account controls":"تنظیمات حریم خصوصی، رابطه و حساب",
+  "Privacy & sharing":"حریم خصوصی و اشتراک‌گذاری","Relationship & invitations":"رابطه و دعوت‌ها",
+  "Export my data":"دریافت خروجی اطلاعات","Delete my account":"حذف حساب",
+  "Thinking about you 💭":"به یادت هستم 💭","Send a miss-you":"دلم برات تنگ شده",
+  "Sent today ✓":"امروز فرستاده شد ✓","UPCOMING BIRTHDAYS & DATES":"تولدها و مناسبت‌های پیش‌رو",
+  "No dates in the next 30 days":"در ۳۰ روز آینده مناسبتی نیست",
+  "You are offline. Reconnect before saving changes.":"آفلاین هستی. برای ذخیره تغییرات دوباره وصل شو.",
+  "Securely connected":"اتصال امن برقرار است","Your data is loaded from your private account.":"اطلاعات از حساب خصوصی تو بارگذاری شده است.",
+  "Loading your private data…":"در حال بارگذاری اطلاعات خصوصی…","Connect with your partner":"اتصال به شریک عاطفی",
+  "Open the bot and use /invite to create your private couple space before saving shared features.":"برای ساخت فضای مشترک، ربات را باز کن و دستور /invite را اجرا کن.",
+  "No events yet.":"هنوز رویدادی ثبت نشده است.","No diaries yet.":"هنوز خاطره‌ای ثبت نشده است.",
+  "Search memories…":"جست‌وجو در خاطرات…","All":"همه","Save":"ذخیره","Close":"بستن",
+  "Your miss-you signal is sent.":"پیام دلتنگی فرستاده شد.","Signal saved.":"ثبت شد.",
+  "Preferences saved.":"تنظیمات ذخیره شد.","Enter a valid IANA timezone.":"یک منطقه زمانی معتبر IANA وارد کن.",
+  "days":"روز","Silver":"نقره‌ای","Rose gold":"رزگلد","Gold":"طلایی","ring":"نشان",
+  "When did your story start?":"داستان رابطه‌تان از چه روزی شروع شد؟",
+  "Set the date in Settings to count your days together.":"برای شمارش روزهای رابطه، تاریخ را در تنظیمات ثبت کن.",
+  "Your partner has not shared a status yet.":"شریک عاطفی‌ات هنوز حالش را به اشتراک نگذاشته است.",
+  "Share the link so they can join. Then open the Status tab.":"لینک دعوت را بفرست تا عضو شود؛ سپس بخش حال من را باز کند.",
+  "One little signal each day, no pressure to reply.":"هر روز یک پیام کوچک؛ هیچ اجباری برای پاسخ نیست.",
+  "Log my period":"ثبت شروع قاعدگی","Estimated day ":"روز تخمینی ",
+  "Approximate phase only. Your partner controls sharing; exact dates are never exposed.":"این فقط یک تخمین است. اشتراک‌گذاری دست خودت است و تاریخ دقیق نمایش داده نمی‌شود.",
+  "Pick a mood":"یک حس انتخاب کن","Allow my partner to see my mood updates and notes":"اجازه می‌دهم شریکم حال و یادداشت‌هایم را ببیند",
+  "No events yet.":"هنوز رویدادی ثبت نشده است.","Tap ＋ to add a birthday or anniversary.":"برای افزودن تولد یا سالگرد، دکمه + را بزن.",
+  "DAYS":"روز","No diaries yet.":"هنوز خاطره‌ای ثبت نشده است.","Add one to start sharing!":"برای شروع، یک خاطره اضافه کن.",
+  "Connecting to your secure account.":"در حال اتصال به حساب امن تو.","Offline":"بدون اتصال",
+  "Reconnect before saving changes.":"برای ذخیره تغییرات دوباره متصل شو.","Sync needs attention":"همگام‌سازی نیاز به بررسی دارد",
+  "Retry sync":"تلاش دوباره برای همگام‌سازی","Cycle length (days)":"طول چرخه (روز)",
+  "First day of your last period":"روز اول آخرین قاعدگی","Share estimated cycle phase with my partner":"اشتراک‌گذاری مرحله تخمینی چرخه با شریکم",
+  "Exact dates stay private. Sharing is optional and revocable.":"تاریخ‌های دقیق خصوصی می‌مانند. اشتراک‌گذاری اختیاری و قابل لغو است.",
+  "No consent changes recorded yet.":"هنوز تغییری در رضایت‌نامه ثبت نشده است.",
+  "Pending invitation":"دعوت در انتظار","Revoke":"لغو","Active relationship":"رابطه فعال",
+  "Invitations":"دعوت‌ها","Leave this couple":"ترک این رابطه","Leave this couple?":"این رابطه را ترک می‌کنی؟",
+  "Type LEAVE to confirm.":"برای تأیید، LEAVE را وارد کن.","Delete my account permanently":"حذف دائمی حساب",
+  "Type DELETE to confirm. Export your data first if you need a copy.":"برای تأیید DELETE را وارد کن. اگر به نسخه‌ای از اطلاعات نیاز داری، ابتدا خروجی بگیر.",
+  "My profile":"پروفایل من","Your photo is stored privately and visible only to you and your active partner.":"عکس تو خصوصی ذخیره می‌شود و فقط خودت و شریک فعلی‌ات می‌توانید آن را ببینید.",
+  "Change profile photo":"تغییر عکس پروفایل","JPEG, PNG or WebP. Maximum 5 MB.":"فرمت JPEG، PNG یا WebP؛ حداکثر ۵ مگابایت.",
+  "Remove profile photo":"حذف عکس پروفایل","Name":"نام","Nickname your partner sees":"نامی که شریکت می‌بیند",
+  "Birthday":"تولد","NOTE FROM":"پیام از طرف ","just now":"همین الان","min ago":"دقیقه پیش",
+  "h ago":"ساعت پیش","days ago":"روز پیش","No events this week":"این هفته رویدادی ندارید",
+  "Nothing here yet.":"هنوز چیزی اینجا نیست.","Add one to start sharing!":"برای شروع، یک مورد اضافه کن.",
+  "Search memories…":"جست‌وجو در خاطرات…","Title your memory…":"برای خاطره‌ات عنوانی بنویس…",
+  "Dear diary, today was wonderful because…":"دفتر خاطرات عزیز، امروز عالی بود چون…",
+  "Write something sweet…":"چیزی محبت‌آمیز بنویس…","Save securely.":"ذخیره امن",
+  "Pick a mood first":"اول یک حس انتخاب کن","Add a title and date":"عنوان و تاریخ را وارد کن",
+  "Add a title and some text":"عنوان و متن خاطره را وارد کن","Your change was saved, but the latest data could not be refreshed. Use Retry sync.":"تغییر ذخیره شد، اما اطلاعات تازه دریافت نشد. دوباره همگام‌سازی کن.",
+  "Feeling Loved":"احساس دوست‌داشته‌شدن","In Love":"عاشق","Happy":"خوشحال","Tired":"خسته",
+  "Annoyed":"کلافه","Missing You":"دلتنگ","Needs a Hug":"نیازمند آغوش","Chill":"آرام",
+  "Sad":"غمگین","Not Well":"حالم خوب نیست","FEELING LOVED":"احساس دوست‌داشته‌شدن",
+  "IN LOVE":"عاشق","HAPPY":"خوشحال","TIRED":"خسته","ANNOYED":"کلافه",
+  "MISSING YOU":"دلتنگ","NEEDS A HUG":"نیازمند آغوش","CHILL":"آرام","SAD":"غمگین","NOT WELL":"حالم خوب نیست",
+  "Beach Day":"روز ساحل","Baking":"شیرینی‌پزی","Board Games":"بازی رومیزی","Bowling":"بولینگ",
+  "Billiards":"بیلیارد","Archery":"تیراندازی با کمان","Movie Night":"شب فیلم","Cooking":"آشپزی",
+  "Walking":"پیاده‌روی","Gaming":"بازی","Date Night":"قرار دونفره","Travel":"سفر",
+  "Milestone":"نقطه عطف","Random":"متفرقه","Gift":"هدیه","Fight/Make up":"اختلاف و آشتی",
+  "Period":"قاعدگی","Follicular":"فاز فولیکولی","Fertile window estimate":"تخمین بازه باروری",
+  "Luteal":"فاز لوتئال","Event":"رویداد"
+};
+function localizeDOM(root=document){
+  const locale=profilePrefs().locale||"fa";
+  document.documentElement.lang=locale;
+  document.documentElement.dir=locale==="fa"?"rtl":"ltr";
+  if(locale!=="fa")return;
+  const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+  let node;
+  while((node=walker.nextNode())){
+    const raw=node.nodeValue,trimmed=raw.trim();
+    if(FA_TEXT[trimmed])node.nodeValue=raw.replace(trimmed,FA_TEXT[trimmed]);
+  }
+  root.querySelectorAll("input[placeholder],textarea[placeholder],button[aria-label]").forEach(el=>{
+    const key=el.getAttribute("placeholder")||el.getAttribute("aria-label");
+    if(FA_TEXT[key]){
+      if(el.hasAttribute("placeholder"))el.setAttribute("placeholder",FA_TEXT[key]);
+      else el.setAttribute("aria-label",FA_TEXT[key]);
+    }
+  });
+}
+function toast(t){const e=document.createElement("div");e.className="toast";e.setAttribute("role","status");e.setAttribute("aria-live","polite");e.textContent=(profilePrefs().locale||"fa")==="fa"?(FA_TEXT[t]||t):t;document.body.appendChild(e);setTimeout(()=>e.remove(),2200)}
 const SB_URL="https://solxcwqrlwixgrchcety.supabase.co";
 const SB_KEY="sb_publishable_BiwYOaSeJttrSHree0LDtg_xE9YlTAZ";
 const AUTH_URL=SB_URL+"/functions/v1/tg-auth";
@@ -96,7 +192,7 @@ async function load(){
   S.status=state.status;S.cycle=state.cycle?[state.cycle]:[];
   S.events=state.events;S.diary=state.diary;S.consents=state.consents;
   S.consentHistory=state.consentHistory||[];S.lifecycle=state.lifecycle||null;
-  S.partnerCycle=state.partnerCycle;
+  S.partnerCycle=state.partnerCycle;S.missYou=state.missYou||{my_count:0,partner_count:0,sent_today:false};
   S.meta=[state.profile];
   if(state.partnerProfile)S.meta.push(state.partnerProfile);
   if(state.coupleId)S.meta.push({id:"couple",since:state.relationshipStartDate});
@@ -239,7 +335,8 @@ const theirs=n=>S[n].find(x=>x.id!==me&&x.id!=="couple");
 function pname(id){if(!id)return "Partner";const m=S.meta.find(x=>x.id==="u"+id);return (m&&(m.nick||m.name))||"Partner"}
 function av(id,sz){const m=S.meta.find(x=>x.id==="u"+id)||{},ph=/^(data:image\/|https:\/\/|blob:)/.test(m.photo||"")?m.photo:"",st="width:"+sz+"px;height:"+sz+"px;border-radius:50%;flex:none;";return ph?'<img src="'+esc(ph)+'" style="'+st+'object-fit:cover" alt="">':'<div style="'+st+'background:var(--acc);color:#fff;display:grid;place-items:center;font-weight:700">'+esc((m.nick||m.name||"?").slice(0,1))+'</div>'}
 function ago(ts){if(!ts)return "";const m=Math.floor((Date.now()-ts)/6e4);if(m<1)return "just now";if(m<60)return m+" min ago";const h=Math.floor(m/60);if(h<24)return h+" h ago";return Math.floor(h/24)+" days ago"}
-function nextOcc(d){const t=new Date(d+"T00:00"),n=new Date();n.setHours(0,0,0,0);let o=new Date(n.getFullYear(),t.getMonth(),t.getDate());if(o<n)o=new Date(n.getFullYear()+1,t.getMonth(),t.getDate());return {o,days:Math.round((o-n)/864e5)}}
+function nextOcc(d){const parts=String(d||"").split("-").map(Number),now=dateParts(new Date(),profileTZ()),n=Date.UTC(+now.year,+now.month-1,+now.day);let y=+now.year,o=Date.UTC(y,parts[1]-1,parts[2]);if(o<n)o=Date.UTC(y+1,parts[1]-1,parts[2]);return {o:new Date(o),days:Math.round((o-n)/864e5)}}
+function daysSince(d){if(!d)return 0;const p=String(d).split("-").map(Number),now=dateParts(new Date(),profileTZ());return Math.max(0,Math.floor((Date.UTC(+now.year,+now.month-1,+now.day)-Date.UTC(p[0],p[1]-1,p[2]))/864e5))}
 function sheet(html,onSave,saveLabel){
   const s=document.createElement("div");s.className="shade";
   s.innerHTML='<div class="sheet">'+html+(onSave?'<button class="btn" id="sv" style="margin-top:12px">'+(saveLabel||"Save")+'</button>':"")+'<button class="btn ghost" id="cl" style="margin-top:10px">Close</button></div>';
@@ -253,25 +350,26 @@ function sheet(html,onSave,saveLabel){
   };
   return s;
 }
-function pick(root,sel){root.querySelectorAll(sel).forEach(el=>el.onclick=()=>{root.querySelectorAll(sel).forEach(x=>x.classList.remove("on"));el.classList.add("on")})}
+function pick(root,sel){root.querySelectorAll(sel).forEach(el=>{el.setAttribute("role","button");el.setAttribute("aria-label",el.dataset.v||el.textContent.trim());el.setAttribute("aria-pressed",String(el.classList.contains("on")));el.tabIndex=0;const activate=()=>{root.querySelectorAll(sel).forEach(x=>{x.classList.remove("on");x.setAttribute("aria-pressed","false")});el.classList.add("on");el.setAttribute("aria-pressed","true")};el.onclick=activate;el.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();activate()}}})}
 const sel=(root,sel)=>{const e=root.querySelector(sel+".on");return e?e.dataset.v:""};
 
 function home(){
   const t=theirs("status"),tc=S.partnerCycle,tm=theirs("miss"),mm=mine("miss"),since=(S.meta.find(x=>x.id==="couple")||{}).since;
   const pid=partnerId||(t?t.id:(tm?tm.id:null)),pn=pname(pid);
   let h='<div class="row sp"><h1>Us 💞</h1><div><button class="chip" id="prof">👤 Profile</button><button class="chip" id="cfg">⚙️ Settings</button></div></div>';
-  if(since){const d=Math.floor((Date.now()-new Date(since+"T00:00"))/864e5),tier=d>=365?"Gold":d>=150?"Rose gold":"Silver",nx=d>=365?"":d>=150?(365-d)+" days to Gold":(150-d)+" days to Rose gold";
-    h+='<div class="card row"><div class="ring" style="border:8px solid var(--acc)"><div><div style="font-size:26px">'+d+'</div><div class="mute">days</div></div></div><div><b>Together since '+esc(since)+'</b><div class="mute">'+tier+' ring'+(nx?' · '+nx:'')+'</div></div></div>'}
+  if(since){const d=daysSince(since),tier=d>=365?"Gold":d>=150?"Rose gold":"Silver",anniversary=nextOcc(since),nx=anniversary.days===0?"Your anniversary is today":anniversary.days+" days to your anniversary";
+    h+='<div class="card row"><div class="ring" style="border:8px solid var(--acc)"><div><div style="font-size:26px">'+d+'</div><div class="mute">days</div></div></div><div><b>Together since '+esc(since)+'</b><div class="mute">'+tier+' ring</div><div class="mute">'+esc(nx)+'</div></div></div>'}
   else h+='<div class="card"><b>When did your story start?</b><div class="mute">Set the date in Settings to count your days together.</div></div>';
   if(t){const m=MOODS.find(x=>x[1]===t.label);
     h+='<div class="card pink"><div class="row sp"><div><div class="row" style="gap:8px">'+av(pid,32)+'<span class="mute">'+esc(pn)+' is</span></div><div style="font-size:30px;font-weight:800">'+esc((t.label||"").toUpperCase())+'</div>'+(t.act?'<span class="chip on" style="margin-top:8px">'+esc(t.act)+'</span>':'')+'<div class="mute">'+ago(t.ts)+'</div></div><div class="big">'+esc(t.emoji||(m&&m[0])||"🙂")+'</div></div>'+(t.note?'<div class="card" style="margin:12px 0 0;box-shadow:none"><div class="mute">NOTE FROM '+esc(pn.toUpperCase())+'</div><div style="margin-top:6px">'+esc(t.note)+'</div></div>':'')+'</div>'}
   else h+='<div class="card pink"><b>Your partner has not shared a status yet.</b><div class="mute">Share the link so they can join. Then open the Status tab.</div></div>';
-  h+='<div class="card"><h3>Thinking about you 💭</h3><div class="mute">The missing-you counter is being built in Phase 3.</div></div>';
+  const miss=S.missYou||{my_count:0,partner_count:0,sent_today:false};
+  if(coupleId)h+='<div class="card"><div class="row sp"><div><h3>Thinking about you 💭</h3><div class="mute">You: '+Number(miss.my_count||0)+' · Partner: '+Number(miss.partner_count||0)+'</div><div class="mute">One little signal each day, no pressure to reply.</div></div><button class="chip" id="miss" type="button" '+(miss.sent_today?"disabled":"")+'>'+(miss.sent_today?"Sent today ✓":"Send a miss-you")+'</button></div></div>';
   if(tc&&tc.is_estimate){const labels={menstruation:"Period",follicular:"Follicular",fertile_window_estimate:"Fertile window estimate",luteal:"Luteal"};
     h+='<div class="card"><div class="row sp"><div><h3>'+esc(pn)+'’s cycle</h3><div style="font-size:22px;font-weight:700">'+esc(labels[tc.phase]||"Cycle phase")+'</div><div class="mute">Estimated day '+Number(tc.cycle_day||0)+'</div></div><div class="ring" style="border:8px dotted var(--acc)">'+Number(tc.cycle_day||0)+'</div></div><div class="mute" style="margin-top:10px">Approximate phase only. Your partner controls sharing; exact dates are never exposed.</div></div>'}
   h+='<button class="btn ghost" id="cyc">🩸 Log my period</button>';
-  const ev=S.events.map(e=>({...e,...nextOcc(e.date)})).filter(e=>e.days<=7).sort((a,b)=>a.days-b.days);
-  h+='<h3 style="margin:22px 4px 8px">THIS WEEK</h3>'+(ev.length?ev.map(e=>'<div class="card ev row sp"><b>'+esc(e.title)+'</b><span class="num">'+e.days+'</span></div>').join(""):'<div class="mute" style="text-align:center">No events this week</div>');
+  const ev=S.events.map(e=>({...e,...nextOcc(e.date)})).filter(e=>e.days<=30).sort((a,b)=>a.days-b.days);
+  h+='<h3 style="margin:22px 4px 8px">UPCOMING BIRTHDAYS & DATES</h3>'+(ev.length?ev.map(e=>'<div class="card ev row sp"><div><b>'+esc((e.type==="birthday"?"🎂 ":e.type==="anniversary"?"💍 ":"")+e.title)+'</b><div class="mute">'+(e.type==="birthday"?"Birthday":e.type==="anniversary"?"Anniversary":"Event")+'</div></div><span class="num">'+e.days+'</span></div>').join(""):'<div class="mute" style="text-align:center">No dates in the next 30 days</div>');
   return h;
 }
 function status(){
@@ -286,9 +384,9 @@ function status(){
 }
 function events(){
   const all=S.events.map(e=>({...e,...nextOcc(e.date)})).sort((a,b)=>a.days-b.days);
-  const past=S.events.map(e=>({...e,d:Math.floor((Date.now()-new Date(e.date+"T00:00"))/864e5)})).filter(e=>e.d>0);
-  let h='<div class="tabs"><button data-t="up" class="'+(evTab==="up"?"on":"")+'">Upcoming</button><button data-t="past" class="'+(evTab==="past"?"on":"")+'">Past</button></div>';
-  if(evTab==="up")h+=all.length?all.map(e=>'<div class="card ev row sp"><div><b>'+esc((e.icon||"🎂")+" "+e.title)+'</b><div class="mute">'+e.o.toLocaleDateString(undefined,{month:"short",day:"numeric"})+'</div></div><div style="text-align:right"><span class="num">'+e.days+'</span><div class="mute">DAYS</div></div></div>').join(""):'<div class="empty">No events yet.<br>Tap ＋ to add a birthday or anniversary.</div>';
+  const past=S.events.map(e=>({...e,d:daysSince(e.date)})).filter(e=>e.d>0);
+  let h='<div class="tabs" role="tablist" aria-label="Event history"><button data-t="up" class="'+(evTab==="up"?"on":"")+'">Upcoming</button><button data-t="past" class="'+(evTab==="past"?"on":"")+'">Past</button></div>';
+  if(evTab==="up")h+=all.length?all.map(e=>'<div class="card ev row sp"><div><b>'+esc((e.icon||"🎂")+" "+e.title)+'</b><div class="mute">'+e.o.toLocaleDateString(undefined,{month:"short",day:"numeric",timeZone:"UTC"})+'</div></div><div style="text-align:right"><span class="num">'+e.days+'</span><div class="mute">DAYS</div></div></div>').join(""):'<div class="empty">No events yet.<br>Tap ＋ to add a birthday or anniversary.</div>';
   else h+=past.length?past.map(e=>'<div class="card row sp"><b>'+esc((e.icon||"🎂")+" "+e.title)+'</b><span class="mute">'+e.date+' · '+e.d+' days ago</span></div>').join(""):'<div class="empty">Nothing here yet.</div>';
   return h;
 }
@@ -303,35 +401,37 @@ function render(){
   if(f&&f.id==="q")return;
   const banner=isLoading?'<div class="card"><b>Loading your private data…</b><div class="mute">Connecting to your secure account.</div></div>':!navigator.onLine?'<div class="card"><b>Offline</b><div class="mute">Reconnect before saving changes.</div></div>':syncError?'<div class="card" style="border:1px solid var(--acc)"><b>Sync needs attention</b><div class="mute">'+esc(syncError)+'</div><button class="btn ghost" id="retry" style="margin-top:10px">Retry sync</button></div>':'<div class="card"><b>Securely connected</b><div class="mute">Your data is loaded from your private account.</div></div>';
   a.innerHTML=banner+(!coupleId?'<div class="card"><b>Connect with your partner</b><div class="mute">Open the bot and use /invite to create your private couple space before saving shared features.</div></div>':"")+{home,status,events,diary}[tab]();
+  localizeDOM(a);
   $("#bar").innerHTML=[["home","🏠","Home"],["status","🙂","Status"],["events","🗓️","Events"],["diary","📖","Diary"]].map(x=>'<button class="'+(tab===x[0]?"on":"")+'" data-t="'+x[0]+'"><b>'+x[1]+'</b>'+x[2]+'</button>').join("");
+  localizeDOM($("#bar"));
   $("#fab").textContent={home:"📷",status:"💬",events:"🗓️",diary:"📖"}[tab];
   wire();
 }
 function wire(){
-  document.querySelectorAll("#bar button").forEach(b=>b.onclick=()=>{tab=b.dataset.t;render()});
+  document.querySelectorAll("#bar button").forEach(b=>{b.setAttribute("role","tab");b.setAttribute("aria-selected",String(b.dataset.t===tab));b.onclick=()=>{tab=b.dataset.t;render()}});
   const retry=$("#retry");if(retry)retry.onclick=async()=>{retry.disabled=true;syncError="";isLoading=true;render();try{await load()}catch(e){syncError="Data could not be loaded. Check the connection and retry."}finally{isLoading=false;render()}};
   $("#fab").onclick=()=>{if(tab==="events")addEvent();else if(tab==="diary"||tab==="home")addDiary();else{tab="home";render()}};
   const g=id=>document.getElementById(id);
   if(g("cfg"))g("cfg").onclick=settings;
   if(g("prof"))g("prof").onclick=profileSheet;
   if(g("cyc"))g("cyc").onclick=cycleSheet;
-  if(g("miss"))g("miss").onclick=()=>toast("The missing-you counter is planned for Phase 3.");
+  if(g("miss"))g("miss").onclick=async()=>{const b=g("miss");b.disabled=true;try{const result=await WangerData.sendMissYou(sb);await load();render();toast(result?.[0]?.sent_today?"Your miss-you signal is sent.":"Signal saved.");}catch(error){b.disabled=false;toast("Could not send the signal. Try again later.");}};
   if(tab==="status"){
     pick(a=document,"#mg .m");pick(document,"#ag .chip");
     g("share").onclick=async()=>{const m=document.querySelector("#mg .m.on");if(!m)return toast("Pick a mood first");
       const ac=document.querySelector("#ag .chip.on"),saveButton=g("share");saveButton.disabled=true;saveButton.textContent="Saving…";
       const saved=await put("status",me,{emoji:m.dataset.e,label:m.dataset.v,act:ac?ac.dataset.v:"",note:g("nt").value.trim(),share:g("mshare").checked});if(saved){tab="home";render()}else{saveButton.disabled=false;saveButton.textContent="Save Status"}}}
-  if(tab==="events")document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{evTab=b.dataset.t;render()});
+  if(tab==="events")document.querySelectorAll(".tabs button").forEach(b=>{b.setAttribute("role","tab");b.setAttribute("aria-selected",String(b.dataset.t===evTab));b.onclick=()=>{evTab=b.dataset.t;render()}});
   if(tab==="diary"){
     const q=g("q");q.oninput=()=>{window._q=q.value;const p=q.selectionStart;render2()};
-    document.querySelectorAll("[data-c]").forEach(c=>c.onclick=()=>{window._cf=c.dataset.c;render()});
+    document.querySelectorAll("[data-c]").forEach(c=>{c.setAttribute("role","button");c.tabIndex=0;c.onclick=()=>{window._cf=c.dataset.c;render()};c.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();c.click()}}});
   }
 }
 function render2(){const a=$("#app"),q=$("#q"),p=q.selectionStart;a.innerHTML=diary();wire();const n=$("#q");n.focus();n.setSelectionRange(p,p)}
 function addEvent(){
-  const s=sheet('<h3>New event</h3><input id="t" maxlength="80" placeholder="Title, e.g. Our anniversary"><input id="d" type="date"><div class="mute">Repeats every year.</div><div id="ic">'+["🎂","❤️","🎁","✈️","🎉"].map(i=>'<span class="chip" data-v="'+i+'">'+i+'</span>').join("")+'</div>',async s=>{
+  const s=sheet('<h3>New event</h3><input id="t" maxlength="80" placeholder="Title, e.g. Our anniversary"><input id="d" type="date"><label class="mute" for="eventType">Date type</label><select id="eventType"><option value="custom">Other event</option><option value="birthday">Birthday</option><option value="anniversary">Anniversary</option></select><div class="mute">Repeats every year.</div><div id="ic">'+["🎂","❤️","🎁","✈️","🎉"].map(i=>'<span class="chip" data-v="'+i+'">'+i+'</span>').join("")+'</div>',async s=>{
     const t=s.querySelector("#t").value.trim(),d=s.querySelector("#d").value;if(!t||!d){toast("Add a title and date");return false}
-    return await put("events","e"+Date.now(),{title:t,date:d,icon:sel(s,"#ic .chip")||"🎂"})});pick(s,"#ic .chip");
+    return await put("events","e"+Date.now(),{title:t,date:d,type:s.querySelector("#eventType").value,icon:sel(s,"#ic .chip")||(s.querySelector("#eventType").value==="birthday"?"🎂":s.querySelector("#eventType").value==="anniversary"?"💍":"🎉")})});pick(s,"#ic .chip");
 }
 function addDiary(){
   const s=sheet('<h3>New entry</h3><input id="t" maxlength="120" placeholder="Title your memory…"><div class="mute">Who can read this?</div><select id="visibility"><option value="private">Private, only me</option><option value="shared">Shared with my partner</option></select><div class="mute">Category</div><div id="cg">'+CATS.map(c=>'<span class="chip" data-v="'+c+'">'+c+'</span>').join("")+'</div><div class="mute">How did you feel?</div><div id="mg2" class="moods">'+["🥰","😂","🥺","😡","😴","🥳","😎","😢","🤗","😍"].map(e=>'<div class="m" data-v="'+e+'">'+e+'</div>').join("")+'</div><textarea id="tx" maxlength="5000" placeholder="Dear diary, today was wonderful because…"></textarea>',async s=>{
@@ -343,14 +443,15 @@ function cycleSheet(){
   const c=mine("cycle")||{},cycleShared=S.consents.some(x=>x.scope==="cycle_phase"&&x.granted);
   sheet('<h3>My period</h3><div class="mute">First day of your last period</div><input id="st" type="date" max="'+today()+'" value="'+esc(c.start||"")+'"><div class="mute">Cycle length (days)</div><input id="ln" type="number" min="15" max="60" value="'+esc(c.len||28)+'"><label class="row"><input id="sh" type="checkbox" style="width:auto" '+(cycleShared?"checked":"")+'> Share estimated cycle phase with my partner</label><div class="mute">Exact dates stay private. Sharing is optional and revocable.</div>',async s=>{
     const st=s.querySelector("#st").value;if(!st){toast("Pick a date");return false}
-    return await put("cycle",me,{start:st,len:+s.querySelector("#ln").value||28,share:s.querySelector("#sh").checked})});
+    return await put("cycle",me,{start:st,len:+s.querySelector("#ln").value||28,share:s.querySelector("#sh").checked,tz:profileTZ()})});
 }
 function settings(){
-  const since=(S.meta.find(x=>x.id==="couple")||{}).since||"";
-  const s=sheet('<h3>Settings</h3><div class="mute">Together since</div><input id="sn" type="date" value="'+esc(since)+'"><div class="mute">Theme</div><div id="th"><span class="chip" data-v="">System</span><span class="chip" data-v="light">Light</span><span class="chip" data-v="dark">Dark</span></div><div class="mute" style="margin-top:8px">Privacy, relationship and account controls</div><button class="btn ghost" id="privacy" style="margin-top:8px">Privacy & sharing</button><button class="btn ghost" id="relationship" style="margin-top:8px">Relationship & invitations</button><button class="btn ghost" id="export" style="margin-top:8px">Export my data</button><button class="btn ghost" id="delete" style="margin-top:8px;color:#b42318">Delete my account</button>',async s=>{
-    const v=s.querySelector("#sn").value;
-    const saved=await put("meta","couple",{since:v});
-    if(!saved)return false;
+  const since=(S.meta.find(x=>x.id==="couple")||{}).since||"",prefs=profilePrefs();
+  const s=sheet('<h3>Settings</h3><div class="mute">Together since</div><input id="sn" type="date" value="'+esc(since)+'"><label class="mute" for="locale">Language</label><select id="locale"><option value="fa" '+(prefs.locale==="fa"?"selected":"")+'>فارسی</option><option value="en" '+(prefs.locale==="en"?"selected":"")+'>English</option></select><label class="mute" for="timezone">Timezone (IANA)</label><input id="timezone" maxlength="80" value="'+esc(prefs.tz||Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC")+'" placeholder="Europe/Paris"><div class="mute">Use a timezone such as Europe/Paris or Asia/Tehran.</div><div class="mute">Theme</div><div id="th"><span class="chip" data-v="">System</span><span class="chip" data-v="light">Light</span><span class="chip" data-v="dark">Dark</span></div><div class="mute" style="margin-top:8px">Privacy, relationship and account controls</div><button class="btn ghost" id="privacy" style="margin-top:8px">Privacy & sharing</button><button class="btn ghost" id="relationship" style="margin-top:8px">Relationship & invitations</button><button class="btn ghost" id="export" style="margin-top:8px">Export my data</button><button class="btn ghost" id="delete" style="margin-top:8px;color:#b42318">Delete my account</button>',async s=>{
+    const tz=s.querySelector("#timezone").value.trim(),locale=s.querySelector("#locale").value,v=s.querySelector("#sn").value;
+    try{new Intl.DateTimeFormat("en",{timeZone:tz}).format(new Date())}catch(_){toast("Enter a valid IANA timezone.");return false}
+    try{await WangerData.save(sb,me,coupleId,"settings",{since:v,tz,locale});await load();render();toast("Preferences saved.");}
+    catch(error){toast(error.message==="invalid_timezone"?"Enter a valid IANA timezone.":"Could not save preferences.");return false}
     const t=sel(s,"#th .chip");
     if(t!==undefined&&s.querySelector("#th .on")){
       t?localStorage.setItem("wanger-theme",t):localStorage.removeItem("wanger-theme");
