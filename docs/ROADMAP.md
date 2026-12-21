@@ -38,9 +38,11 @@ Phase 1 code and database tests are implemented on `phase-1-persistence`. Phase 
 - [x] RLS-respecting JSON data export.
 - [x] Private profile photo storage with owner-write and active-partner-read policies.
 - [x] Bounded retention function for replay hashes, rate limits, sessions and notification outbox.
+- [x] Daily GitHub Actions retention workflow (requires repository secrets and merge to default branch).
 - [x] Automated SQL tests for lifecycle, consent, export, storage and retention.
 - [ ] Deploy Phase 2 migration and account deletion function to disposable Supabase and test with disposable Telegram users.
-- [ ] Configure daily retention invocation and provider backup/platform-log retention.
+- [ ] Configure GitHub Actions retention secrets and verify a scheduled/manual run.
+- [ ] Set and document provider backup/platform-log retention.
 
 ## Phase 3 — Core couple experience
 
