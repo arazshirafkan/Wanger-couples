@@ -7,7 +7,7 @@ on:
     branches: [main, phase-0-stabilization, phase-1-persistence]
 
 concurrency:
-  group: wanger-couples-ci-${{ github.event.pull_request.head.ref || github.ref }}
+  group: wanger-couples-ci-${{ github.event.pull_request.head.ref || github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 
 permissions:
