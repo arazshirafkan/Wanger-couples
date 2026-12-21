@@ -240,8 +240,8 @@ function pick(root,sel){root.querySelectorAll(sel).forEach(el=>el.onclick=()=>{r
 const sel=(root,sel)=>{const e=root.querySelector(sel+".on");return e?e.dataset.v:""};
 
 function home(){
-  const t=theirs("status"),tc=theirs("cycle"),tm=theirs("miss"),mm=mine("miss"),since=(S.meta.find(x=>x.id==="couple")||{}).since;
-  const pid=t?t.id:(tc?tc.id:(tm?tm.id:null)),pn=pname(pid);
+  const t=theirs("status"),tc=S.partnerCycle,tm=theirs("miss"),mm=mine("miss"),since=(S.meta.find(x=>x.id==="couple")||{}).since;
+  const pid=partnerId||(t?t.id:(tm?tm.id:null)),pn=pname(pid);
   let h='<div class="row sp"><h1>Us 💞</h1><div><button class="chip" id="prof">👤 Profile</button><button class="chip" id="cfg">⚙️ Settings</button></div></div>';
   if(since){const d=Math.floor((Date.now()-new Date(since+"T00:00"))/864e5),tier=d>=365?"Gold":d>=150?"Rose gold":"Silver",nx=d>=365?"":d>=150?(365-d)+" days to Gold":(150-d)+" days to Rose gold";
     h+='<div class="card row"><div class="ring" style="border:8px solid var(--acc)"><div><div style="font-size:26px">'+d+'</div><div class="mute">days</div></div></div><div><b>Together since '+esc(since)+'</b><div class="mute">'+tier+' ring'+(nx?' · '+nx:'')+'</div></div></div>'}
@@ -280,7 +280,7 @@ function diary(){
   const q=(window._q||"").toLowerCase(),cf=window._cf||"";
   const l=S.diary.filter(d=>(!cf||d.cat===cf)&&(!q||(d.title+" "+d.text).toLowerCase().includes(q))).sort((a,b)=>b.ts-a.ts);
   return '<input id="q" placeholder="Search memories…" value="'+esc(window._q||"")+'"><div><span class="chip'+(!cf?" on":"")+'" data-c="">All</span>'+CATS.map(c=>'<span class="chip'+(cf===c?" on":"")+'" data-c="'+c+'">'+c+'</span>').join("")+'</div>'+
-  (l.length?l.map(d=>'<div class="card"><div class="row sp"><b>'+esc(d.title)+'</b><span style="font-size:24px">'+esc(d.mood||"")+'</span></div><div class="mute">'+esc(d.cat||"")+' · '+esc(pname(d.uid===me?null:d.uid).replace("Partner",d.uid===me?"You":"Partner"))+' · '+new Date(d.ts).toLocaleDateString()+'</div><div style="margin-top:8px;white-space:pre-wrap">'+esc(d.text)+'</div></div>').join(""):'<div class="empty">No diaries yet.<br>Add one to start sharing!</div>');
+  (l.length?l.map(d=>'<div class="card"><div class="row sp"><b>'+esc(d.title)+'</b><span style="font-size:24px">'+esc(d.mood||"")+'</span></div><div class="mute">'+esc(d.cat||"")+' · '+(d.visibility==="private"?"Private · ":"Shared · ")+esc(pname(d.uid===me?null:d.uid).replace("Partner",d.uid===me?"You":"Partner"))+' · '+new Date(d.ts).toLocaleDateString()+'</div><div style="margin-top:8px;white-space:pre-wrap">'+esc(d.text)+'</div></div>').join(""):'<div class="empty">No diaries yet.<br>Add one to start sharing!</div>');
 }
 function render(){
   const a=$("#app"),f=document.activeElement;
