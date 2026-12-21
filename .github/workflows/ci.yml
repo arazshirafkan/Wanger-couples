@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, security-architecture, frontend-auth-integration, phase-0-stabilization]
+    branches: [main, security-architecture, frontend-auth-integration, phase-0-stabilization, phase-1-persistence]
   pull_request:
-    branches: [main]
+    branches: [main, phase-0-stabilization]
 
 permissions:
   contents: read
@@ -32,6 +32,8 @@ jobs:
           Path("/tmp/wanger-couples-app.js").write_text(scripts[-1], encoding="utf-8")
           PY
           node --check /tmp/wanger-couples-app.js
+          node --check web/data.js
+          node --test tests/frontend_data_test.cjs
 
   database:
     name: PostgreSQL migration and RLS tests
