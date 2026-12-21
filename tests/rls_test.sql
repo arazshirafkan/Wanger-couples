@@ -221,6 +221,10 @@ begin
   perform t.ok(t.n('select 1 from public.answers')=2, 'both answers become visible after both answered');
   perform t.ok(public.get_daily_question()->'partner_answer'->>'body'='mine', 'second answer reveals the first partner answer');
   perform t.ok(public.get_daily_question()->>'completed'='true', 'daily question completes after both answers');
+  perform t.ok(jsonb_array_length(public.export_my_data()->'daily_answers')=1,
+    'data export includes the caller daily answer with its question prompt');
+  perform t.ok(public.export_my_data()->'daily_answers'->0->>'answer'='theirs',
+    'daily answer export contains only the caller response');
   perform t.as_user(e); perform t.fails('select public.submit_daily_answer(''outsider'')');
   perform t.as_admin();
   perform t.ok(public.ensure_daily_question(ab,'2026-01-01 07:30:00+00'::timestamptz)='2025-12-31'::date,
