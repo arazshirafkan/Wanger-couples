@@ -52,7 +52,7 @@ const CATS=["Date Night","Travel","Milestone","Random","Gift","Fight/Make up"];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let sb=null,me=null,coupleId=null,partnerId=null,tab="home",evTab="up",syncError="",isLoading=true;const TG=window.Telegram&&Telegram.WebApp;
 const S={status:[],cycle:[],miss:[],events:[],diary:[],meta:[],consents:[],
-  consentHistory:[],lifecycle:null,partnerCycle:null,dailyQuestion:null};
+  consentHistory:[],lifecycle:null,partnerCycle:null,dailyQuestion:null,notificationPreferences:null};
 const profilePrefs=()=>S.meta.find(x=>x.id==="u"+me)||{};
 const profileTZ=()=>profilePrefs().tz||Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";
 const dateParts=(date,zone)=>{const p=new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date);const o={};p.forEach(x=>o[x.type]=x.value);return o;};
@@ -192,7 +192,7 @@ async function load(){
   S.status=state.status;S.cycle=state.cycle?[state.cycle]:[];
   S.events=state.events;S.diary=state.diary;S.consents=state.consents;
   S.consentHistory=state.consentHistory||[];S.lifecycle=state.lifecycle||null;
-  S.partnerCycle=state.partnerCycle;S.missYou=state.missYou||{my_count:0,partner_count:0,sent_today:false};S.dailyQuestion=state.dailyQuestion||null;
+  S.partnerCycle=state.partnerCycle;S.missYou=state.missYou||{my_count:0,partner_count:0,sent_today:false};S.dailyQuestion=state.dailyQuestion||null;S.notificationPreferences=state.notificationPreferences||null;
   S.meta=[state.profile];
   if(state.partnerProfile)S.meta.push(state.partnerProfile);
   if(state.coupleId)S.meta.push({id:"couple",since:state.relationshipStartDate});
@@ -424,13 +424,23 @@ function questions(){
 }
 function questionSettings(){
   if(!coupleId)return toast("Join a couple first.");
-  const d=S.dailyQuestion||{},timezone=d.timezone||"UTC",time=String(d.delivery_time||"09:00").slice(0,5);
-  const fa=((S.meta.find(x=>x.id==="u"+me)||{}).locale||"en")==="fa";
-  sheet('<h3>'+(fa?'تنظیم پرسش روزانه':'Daily question settings')+'</h3><div class="mute">'+(fa?'منطقه زمانی مشترک زوج':'Shared couple timezone')+'</div><input id="questionTimezone" maxlength="64" value="'+esc(timezone)+'" placeholder="Europe/Paris"><div class="mute">'+(fa?'زمان ارسال یادآوری':'Reminder time')+'</div><input id="questionTime" type="time" value="'+esc(time)+'"><label class="row"><input id="questionsEnabled" type="checkbox" style="width:auto" '+(d.enabled!==false?'checked':'')+'> '+(fa?'فعال‌بودن پرسش‌های روزانه':'Enable daily questions')+'</label><p class="mute">'+(fa?'زمان‌بندی برای هر دو نفر بر اساس همین منطقه زمانی انجام می‌شود.':'Both partners share this timezone and reminder schedule.')+'</p>',async s=>{
+  const d=S.dailyQuestion||{},np=S.notificationPreferences||{};
+  const timezone=d.timezone||"UTC",time=String(d.delivery_time||"09:00").slice(0,5);
+  const profile=S.meta.find(x=>x.id==="u"+me)||{};
+  const quietTimezone=np.timezone||profile.tz||"UTC";
+  const quietStart=String(np.quiet_hours_start||"22:00").slice(0,5);
+  const quietEnd=String(np.quiet_hours_end||"08:00").slice(0,5);
+  const enabledKinds=np.enabled_kinds||["daily_question"];
+  const fa=(profile.locale||"en")==="fa";
+  sheet('<h3>'+(fa?'تنظیم پرسش روزانه':'Daily question settings')+'</h3><div class="mute">'+(fa?'منطقه زمانی مشترک زوج':'Shared couple timezone')+'</div><input id="questionTimezone" maxlength="64" value="'+esc(timezone)+'" placeholder="Europe/Paris"><div class="mute">'+(fa?'زمان یادآوری مشترک':'Shared reminder time')+'</div><input id="questionTime" type="time" value="'+esc(time)+'"><label class="row"><input id="questionsEnabled" type="checkbox" style="width:auto" '+(d.enabled!==false?'checked':'')+'> '+(fa?'فعال‌بودن پرسش‌های روزانه':'Enable daily questions')+'</label><hr style="border:0;border-top:1px solid var(--line);margin:18px 0"><h3>'+(fa?'اعلان‌های شخصی تو':'Your notification preferences')+'</h3><div class="mute">'+(fa?'منطقه زمانی ساعت سکوت':'Your quiet-hours timezone')+'</div><input id="notificationTimezone" maxlength="64" value="'+esc(quietTimezone)+'" placeholder="Europe/Paris"><div class="row"><div style="flex:1"><div class="mute">'+(fa?'شروع ساعت سکوت':'Quiet hours start')+'</div><input id="quietStart" type="time" value="'+esc(quietStart)+'"></div><div style="flex:1"><div class="mute">'+(fa?'پایان ساعت سکوت':'Quiet hours end')+'</div><input id="quietEnd" type="time" value="'+esc(quietEnd)+'"></div></div><label class="row"><input id="dailyQuestionNotifications" type="checkbox" style="width:auto" '+(enabledKinds.includes("daily_question")?'checked':'')+'> '+(fa?'اعلان پرسش روزانه':'Daily question notifications')+'</label><p class="mute">'+(fa?'در ساعت سکوت اعلان ارسال نمی‌شود و برای پایان این بازه به تعویق می‌افتد.':'Notifications are deferred until quiet hours end. Equal start/end times disable quiet hours.')+'</p>',async s=>{
     const tz=s.querySelector("#questionTimezone").value.trim(),tm=s.querySelector("#questionTime").value;
-    if(!tz||!tm){toast("Enter a valid IANA timezone and reminder time.");return false;}
+    const ntz=s.querySelector("#notificationTimezone").value.trim();
+    const qs=s.querySelector("#quietStart").value,qe=s.querySelector("#quietEnd").value;
+    if(!tz||!tm||!ntz||!qs||!qe){toast("Enter valid time and IANA timezone values.");return false;}
     await WangerData.setQuestionPreferences(sb,tz,tm,s.querySelector("#questionsEnabled").checked);
-    await load();render();toast("Daily question settings updated.");
+    const kinds=s.querySelector("#dailyQuestionNotifications").checked?["daily_question"]:[];
+    await WangerData.setNotificationPreferences(sb,ntz,qs,qe,kinds);
+    await load();render();toast("Question and notification settings updated.");
   });
 }
 function render(){
