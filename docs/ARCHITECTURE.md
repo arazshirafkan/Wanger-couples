@@ -2,7 +2,7 @@
 
 ## Status
 
-This document describes the implementation through `phase-2-privacy-lifecycle`. The Phase 0/1/2 branches are still review branches and are not merged or deployed; this is an implementation map, not a production-readiness claim.
+This document describes the implementation through `phase-3-core-experience`. Phase 0/1/2/3 are review branches and are not merged or deployed; this is an implementation map, not a production-readiness claim.
 
 ## System boundaries
 
@@ -50,6 +50,16 @@ This document describes the implementation through `phase-2-privacy-lifecycle`. 
 - Profile photos are stored in the private `profile-photos` bucket at `<user-uuid>/<random-file>`. Owner-only writes and active-partner reads are enforced by Storage RLS. The browser uses authenticated downloads and revokes in-memory object URLs on reload/session end.
 - `delete-account` requires a Supabase JWT, exact allowed Origin and an explicit `DELETE` confirmation. It removes profile photo objects, invokes the service-only preparation RPC to end the relationship, and deletes the Auth user. Database cascades remove private records and anonymise shared diary authors.
 - `purge_expired_operational_data()` applies bounded retention to Telegram replay hashes (24h), rate-limit counters (7d), sessions (30d), and notification outbox records (30d sent / 90d failed or dead). `.github/workflows/retention.yml` invokes it daily from `main` once the required GitHub Actions secrets are configured.
+
+## Phase 3 core couple experience
+
+- Home, Mood, Diary, Events and Profile use the authenticated Supabase adapter; writes are not cached as successful local-only changes.
+- Shared events have explicit birthday, anniversary and custom types and repeat annually in the Mini App's upcoming-date view. The relationship start date remains a couple-level field.
+- miss_you_signals stores at most one signal per active user/couple/local day. The authenticated RPC returns aggregate counts only; no message text or partner activity history is exposed.
+- update_my_preferences validates the selected IANA timezone and fa/en locale, then updates the profile and relationship date in one database transaction. A trigger rejects invalid profile timezones.
+- Date boundaries for upcoming dates and daily signals use the selected timezone. Persian mode sets document language and RTL direction and translates common navigation/control labels.
+- Mobile usability includes larger touch targets, keyboard activation for custom selection controls, semantic tab roles, live status announcements, visible focus and reduced-motion handling.
+- Automated checks cover preference validation, event typing, daily signal RPC calls, daily uniqueness and two-member aggregate visibility. Real-device Telegram/browser acceptance remains a release gate.
 
 ## Current limitations
 
