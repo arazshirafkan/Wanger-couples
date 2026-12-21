@@ -15,6 +15,7 @@ create index sharing_consent_events_owner_time
 alter table public.sharing_consent_events enable row level security;
 create policy consent_events_owner_read on public.sharing_consent_events
   for select using (user_id=(select auth.uid()));
+revoke all on public.sharing_consent_events from anon, authenticated;
 grant select on public.sharing_consent_events to authenticated;
 revoke all on public.sharing_consent_events from anon;
 
@@ -266,7 +267,14 @@ create policy profile_photos_read on storage.objects
     and array_length(storage.foldername(name),1)=1
     and (
       (storage.foldername(name))[1]=(select auth.uid())::text
-      or public.shares_couple_with(((storage.foldername(name))[1])::uuid)
+      or exists(
+        select 1
+        from public.couple_members own
+        join public.couple_members partner on partner.couple_id=own.couple_id
+        where own.user_id=(select auth.uid()) and own.left_at is null
+          and partner.left_at is null
+          and partner.user_id::text=(storage.foldername(name))[1]
+      )
     )
   );
 create policy profile_photos_insert on storage.objects
