@@ -88,6 +88,8 @@ These are packaging/syntax checks, not proof of Telegram delivery or database in
 - [ ] Consent, invitation revocation, leave, photo access and account deletion tested with two disposable users.
 - [ ] `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` GitHub Actions secrets configured and the daily retention workflow verified.
 - [ ] Provider-managed backup and platform-log retention windows recorded and reviewed.
+- [ ] Phase 4 daily-question migration applied in disposable Supabase and tested with two accounts.
+- [ ] `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` configured for `.github/workflows/daily-questions.yml`; manual scheduler run verified.
 - [ ] Logs and alerts checked for secret/PII leakage.
 - [ ] Rollback plan documented.
 - [ ] Production approval recorded.
@@ -101,3 +103,12 @@ Deploy the `delete-account` Edge Function with JWT verification enabled (the rep
 The migration creates a private `profile-photos` bucket with a 5 MB limit and JPEG/PNG/WebP MIME allowlist. The browser uses authenticated Storage downloads so partner access is checked by RLS; do not replace these with long-lived signed URLs.
 
 The repository includes `.github/workflows/retention.yml`, scheduled daily at 03:17 UTC. After this workflow is merged to the default branch, configure GitHub Actions repository secrets `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`; the workflow invokes `purge_expired_operational_data()` using the service-role key and prints only row-count metadata. It can also be run manually with `workflow_dispatch`. The function is not executable by `anon` or `authenticated`. Configure actual provider backup and platform-log retention separately; account deletion cannot immediately erase copies already present in provider-managed backups.
+
+
+## Phase 4 daily questions
+
+Apply `supabase/migrations/20261222000000_phase4_daily_questions.sql` after the Phase 2 migration. It seeds the bilingual question bank, adds couple-local timezone/reminder preferences, exposes authenticated question/answer RPCs and adds a service-role-only outbox scheduler.
+
+The `daily-questions.yml` workflow runs every 15 minutes from `main` and can be dispatched manually. It requires the same GitHub Actions repository secrets as the retention workflow: `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. It only queues deduplicated `daily_question` outbox rows; it does not deliver Telegram messages. The Phase 5 worker is responsible for delivery, retries and quiet hours.
+
+New couples inherit the creator's profile timezone if it is a valid IANA timezone; otherwise UTC is used. Either active member can update the shared couple timezone, local reminder time and enabled flag from the Questions tab. Choose a timezone both partners understand because it defines the shared daily boundary.
