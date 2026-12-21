@@ -373,7 +373,7 @@ function status(){
 }
 function events(){
   const all=S.events.map(e=>({...e,...nextOcc(e.date)})).sort((a,b)=>a.days-b.days);
-  const past=S.events.map(e=>({...e,d:Math.floor((Date.now()-new Date(e.date+"T00:00"))/864e5)})).filter(e=>e.d>0);
+  const past=S.events.map(e=>({...e,d:daysSince(e.date)})).filter(e=>e.d>0);
   let h='<div class="tabs"><button data-t="up" class="'+(evTab==="up"?"on":"")+'">Upcoming</button><button data-t="past" class="'+(evTab==="past"?"on":"")+'">Past</button></div>';
   if(evTab==="up")h+=all.length?all.map(e=>'<div class="card ev row sp"><div><b>'+esc((e.icon||"🎂")+" "+e.title)+'</b><div class="mute">'+e.o.toLocaleDateString(undefined,{month:"short",day:"numeric",timeZone:"UTC"})+'</div></div><div style="text-align:right"><span class="num">'+e.days+'</span><div class="mute">DAYS</div></div></div>').join(""):'<div class="empty">No events yet.<br>Tap ＋ to add a birthday or anniversary.</div>';
   else h+=past.length?past.map(e=>'<div class="card row sp"><b>'+esc((e.icon||"🎂")+" "+e.title)+'</b><span class="mute">'+e.date+' · '+e.d+' days ago</span></div>').join(""):'<div class="empty">Nothing here yet.</div>';
@@ -431,7 +431,7 @@ function cycleSheet(){
   const c=mine("cycle")||{},cycleShared=S.consents.some(x=>x.scope==="cycle_phase"&&x.granted);
   sheet('<h3>My period</h3><div class="mute">First day of your last period</div><input id="st" type="date" max="'+today()+'" value="'+esc(c.start||"")+'"><div class="mute">Cycle length (days)</div><input id="ln" type="number" min="15" max="60" value="'+esc(c.len||28)+'"><label class="row"><input id="sh" type="checkbox" style="width:auto" '+(cycleShared?"checked":"")+'> Share estimated cycle phase with my partner</label><div class="mute">Exact dates stay private. Sharing is optional and revocable.</div>',async s=>{
     const st=s.querySelector("#st").value;if(!st){toast("Pick a date");return false}
-    return await put("cycle",me,{start:st,len:+s.querySelector("#ln").value||28,share:s.querySelector("#sh").checked})});
+    return await put("cycle",me,{start:st,len:+s.querySelector("#ln").value||28,share:s.querySelector("#sh").checked,tz:profileTZ()})});
 }
 function settings(){
   const since=(S.meta.find(x=>x.id==="couple")||{}).since||"",prefs=profilePrefs();
