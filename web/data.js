@@ -115,10 +115,12 @@
   }
   async function save(client,userId,coupleId,kind,data){
     if(kind==="profile"){
-      return unwrap(await client.from("profiles").update({
-        display_name:data.name||null,nickname:data.nick||null,birthday:data.bday||null,
-        tz:data.tz||"UTC",locale:data.locale||"fa"
-      }).eq("id",userId));
+      const profileUpdate={
+        display_name:data.name||null,nickname:data.nick||null,birthday:data.bday||null
+      };
+      if(data.tz)profileUpdate.tz=data.tz;
+      if(data.locale)profileUpdate.locale=data.locale;
+      return unwrap(await client.from("profiles").update(profileUpdate).eq("id",userId));
     }
     if(kind==="settings"){
       return unwrap(await client.rpc("update_my_preferences",{
