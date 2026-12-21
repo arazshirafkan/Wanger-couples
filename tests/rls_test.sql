@@ -196,14 +196,39 @@ begin
   perform t.ok(t.n('select 1 from public.mood_updates')=0, 'mood hidden without consent');
   perform t.as_user(a); perform public.set_consent(ab,'mood',true);
   perform t.as_user(b); perform t.ok(t.n('select 1 from public.mood_updates')=1, 'mood visible with consent');
-  -- Daily answers: private until both answered, one answer only, members only
-  perform t.as_admin(); insert into public.question_log(couple_id,day,question_id) values(ab,current_date,1);
-  perform t.as_user(a); insert into public.answers(couple_id,day,user_id,body) values(ab,current_date,a,'mine');
-  perform t.fails('insert into public.answers(couple_id,day,user_id,body) values('''||ab||''',current_date,'''||a||''',''again'')');
-  perform t.as_user(b); perform t.ok(t.n('select 1 from public.answers')=0, 'answer hidden until partner answers');
-  insert into public.answers(couple_id,day,user_id,body) values(ab,current_date,b,'theirs');
-  perform t.ok(t.n('select 1 from public.answers')=2, 'both answers visible after both answered');
-  perform t.as_user(e); perform t.fails('insert into public.answers(couple_id,day,user_id,body) values('''||ab||''',current_date,'''||e||''',''x'')');
+  -- Phase 4: question bank, timezone-aware day, private-first answers and completion.
+  perform t.as_admin();
+  perform t.ok((select count(*) from public.question_categories)>=5, 'daily question categories are seeded');
+  perform t.ok((select count(*) from public.daily_questions)>=30, 'bilingual daily question bank is seeded');
+  update public.couples set question_timezone='America/Los_Angeles' where id=ab;
+  perform t.ok(public.ensure_daily_question(ab,'2026-01-01 07:30:00+00'::timestamptz)='2025-12-31'::date,
+    'daily question day follows the couple IANA timezone across UTC midnight');
+  update public.couples set question_timezone='UTC',question_delivery_time=time '09:30',questions_enabled=true where id=ab;
+  update public.couples set questions_enabled=false where id=cd;
+  perform t.as_user(a);
+  perform public.set_question_preferences('UTC',time '09:30',true);
+  perform t.ok(public.get_daily_question()->>'timezone'='UTC', 'member can configure shared question timezone');
+  perform t.ok((public.get_daily_question()->'question'->>'id') is not null, 'daily question RPC returns today's prompt');
+  perform t.ok((public.get_daily_question()->>'answered_by_me')='false', 'daily question begins unanswered');
+  perform public.submit_daily_answer('mine');
+  perform t.ok((public.get_daily_question()->>'answered_by_me')='true', 'answer submission marks only the caller complete');
+  perform t.ok(public.get_daily_question()->'partner_answer' is null, 'first answer is not returned before partner responds');
+  perform t.fails('select public.submit_daily_answer(''again'')');
+  perform t.as_user(b);
+  perform t.ok(t.n('select 1 from public.answers')=0, 'partner answer remains hidden while only one person answered');
+  perform t.ok((public.get_daily_question()->>'answered_by_partner')='false', 'partner completion is not disclosed prematurely');
+  perform public.submit_daily_answer('theirs');
+  perform t.ok(t.n('select 1 from public.answers')=2, 'both answers become visible after both answered');
+  perform t.ok(public.get_daily_question()->'partner_answer'->>'body'='mine', 'second answer reveals the first partner answer');
+  perform t.ok(public.get_daily_question()->>'completed'='true', 'daily question completes after both answers');
+  perform t.as_user(e); perform t.fails('select public.submit_daily_answer(''outsider'')');
+  perform t.as_admin();
+  perform t.ok(public.ensure_daily_question(ab,'2026-01-01 07:30:00+00'::timestamptz)='2025-12-31'::date,
+    'same couple/day resolves to one stable local question');
+  perform t.ok(public.enqueue_due_daily_questions('2030-01-01 10:00:00+00'::timestamptz)=2,
+    'scheduler queues one deduplicated reminder per active partner after local delivery time');
+  perform t.ok(public.enqueue_due_daily_questions('2030-01-01 10:15:00+00'::timestamptz)=0,
+    'scheduler does not enqueue duplicate daily reminders');
   -- Outbox: dedupe, retry/backoff, dead letter
   perform t.as_admin(); insert into public.notifications_outbox(user_id,kind,dedupe_key,max_attempts) values(a,'q','k1',2);
   perform t.fails('insert into public.notifications_outbox(user_id,kind,dedupe_key) values('''||a||''',''q'',''k1'')');
