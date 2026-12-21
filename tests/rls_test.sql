@@ -38,6 +38,11 @@ begin
   perform t.fails('select public.join_couple('''||d||''',''h4'')');                          -- revoked by newer invite
   perform public.join_couple(d,'h5');
   perform t.fails('select public.create_couple('''||a||''')');                               -- one active couple per user
+  perform t.as_user(c);
+  perform public.set_consent(cd,'mood',false);
+  perform t.ok((select count(*) from public.sharing_consent_events
+    where user_id=c and couple_id=cd)=0,
+    'an untouched opt-out does not create a misleading revocation event');
   -- Phase 1 couple context and relationship date are scoped to active members.
   perform t.as_user(a);
   perform t.ok(
@@ -154,6 +159,10 @@ begin
     'data export includes accessible couple events');
   perform t.ok(public.export_my_data() ? 'consent_history',
     'data export includes consent history');
+  perform t.ok(jsonb_array_length(public.export_my_data()->'relationship_history')=1,
+    'data export includes relationship history');
+  perform t.ok(jsonb_array_length(public.export_my_data()->'invitation_history')>=1,
+    'data export includes safe invitation history');
   perform t.ok(
     not ((public.export_my_data()->'invitations'->0) ? 'token_hash'),
     'data export never includes invitation token hashes'
