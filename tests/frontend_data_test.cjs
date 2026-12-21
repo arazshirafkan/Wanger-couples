@@ -71,3 +71,41 @@ test("sharing a diary entry requires an explicit shared value", async () => {
   });
   assert.equal(calls[0].payload.visibility, "shared");
 });
+
+test("consent updates are sent to the authenticated consent RPC", async () => {
+  const calls = [];
+  const client = { rpc(name, args) { calls.push({ name, args }); return Promise.resolve({ data: null, error: null }); } };
+  await data.setConsent(client, "couple-a", "mood", false);
+  assert.deepEqual(calls[0], {
+    name: "set_consent",
+    args: { p_couple: "couple-a", p_scope: "mood", p_granted: false }
+  });
+});
+
+test("invitation revocation uses only the invitation identifier", async () => {
+  const calls = [];
+  const client = { rpc(name, args) { calls.push({ name, args }); return Promise.resolve({ data: null, error: null }); } };
+  await data.revokeInvitation(client, "invite-a");
+  assert.deepEqual(calls[0], { name: "revoke_my_invitation", args: { p_invitation: "invite-a" } });
+});
+
+test("leaving a couple and exporting data use dedicated RPCs", async () => {
+  const calls = [];
+  const client = { rpc(name, args) { calls.push({ name, args }); return Promise.resolve({ data: { ok: true }, error: null }); } };
+  await data.leaveCouple(client);
+  const exported = await data.exportMyData(client);
+  assert.deepEqual(calls.map((x) => x.name), ["leave_my_couple", "export_my_data"]);
+  assert.deepEqual(exported, { ok: true });
+});
+
+test("profile photo uploads reject unsupported formats and oversized files", async () => {
+  const client = {};
+  await assert.rejects(
+    data.uploadProfilePhoto(client, "user-a", { type: "image/svg+xml", size: 10 }),
+    /photo_type_invalid/
+  );
+  await assert.rejects(
+    data.uploadProfilePhoto(client, "user-a", { type: "image/jpeg", size: 5 * 1024 * 1024 + 1 }),
+    /photo_too_large/
+  );
+});

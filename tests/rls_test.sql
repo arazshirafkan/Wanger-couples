@@ -14,7 +14,7 @@ do $$
 declare a uuid:='a0000000-0000-0000-0000-00000000000a'; b uuid:='a0000000-0000-0000-0000-00000000000b';
   c uuid:='a0000000-0000-0000-0000-00000000000c'; d uuid:='a0000000-0000-0000-0000-00000000000d'; e uuid:='a0000000-0000-0000-0000-00000000000e';
   ab uuid; cd uuid; s uuid:=gen_random_uuid(); p uuid:=gen_random_uuid();
-  session_event jsonb; app_session_id uuid:=gen_random_uuid();
+  session_event jsonb; app_session_id uuid:=gen_random_uuid(); inv uuid;
 begin
   perform t.as_admin();
   insert into auth.users(id,email) select x,x||'@x' from unnest(array[a,b,c,d,e]) x;
@@ -38,6 +38,11 @@ begin
   perform t.fails('select public.join_couple('''||d||''',''h4'')');                          -- revoked by newer invite
   perform public.join_couple(d,'h5');
   perform t.fails('select public.create_couple('''||a||''')');                               -- one active couple per user
+  perform t.as_user(c);
+  perform public.set_consent(cd,'mood',false);
+  perform t.ok((select count(*) from public.sharing_consent_events
+    where user_id=c and couple_id=cd)=0,
+    'an untouched opt-out does not create a misleading revocation event');
   -- Phase 1 couple context and relationship date are scoped to active members.
   perform t.as_user(a);
   perform t.ok(
@@ -92,6 +97,86 @@ begin
   perform t.ok(t.n('select 1 from public.events')=0, 'different couple cannot read events');
   perform t.fails('insert into public.events(couple_id,created_by,title,event_date) values('''||ab||''','''||c||''',''bad'',current_date)');
   perform t.as_anon(); perform t.fails('select * from public.profiles'); perform t.fails('select * from public.diary_entries');
+
+  -- Phase 2 lifecycle summary and invitation revocation.
+  perform t.as_user(a);
+  select (public.get_my_couple_lifecycle()->'pending_invitations'->0->>'id')::uuid into inv;
+  perform t.ok(
+    (public.get_my_couple_lifecycle()->>'couple_id')::uuid=ab,
+    'user can read only their active couple lifecycle'
+  );
+  perform t.ok(
+    jsonb_array_length(public.get_my_couple_lifecycle()->'pending_invitations')>=1,
+    'lifecycle summary lists pending invitations without token hashes'
+  );
+  perform t.ok(
+    not (public.get_my_couple_lifecycle()->'pending_invitations'->0 ? 'token_hash'),
+    'invitation token hashes are never exposed to the client'
+  );
+  perform t.as_user(b);
+  perform t.fails(format('select public.revoke_my_invitation(%L)',inv));
+  perform t.as_user(a);
+  perform public.revoke_my_invitation(inv);
+  perform t.ok(
+    jsonb_array_length(public.get_my_couple_lifecycle()->'pending_invitations')=0,
+    'owner can revoke their own pending invitation'
+  );
+  perform t.as_user(e);
+  perform public.leave_my_couple();
+  perform t.ok((select count(*) from public.couple_members where user_id=e and left_at is null)=0,
+    'leaving without an active couple is a safe no-op');
+
+  -- Consent history is owner-only and records effective state changes.
+  perform t.as_user(a);
+  perform public.set_consent(ab,'mood',true);
+  perform public.set_consent(ab,'mood',false);
+  perform public.set_consent(ab,'mood',false);
+  perform t.ok((select count(*) from public.sharing_consent_events
+    where user_id=a and couple_id=ab and scope='mood')=2,
+    'consent history records state changes but not duplicate no-ops');
+  perform t.as_user(b);
+  perform t.ok(t.n('select 1 from public.sharing_consent_events where user_id='''||a||'''')=0,
+    'partner cannot read another user consent history');
+
+  -- Profile photos are private Storage objects readable by the active partner only.
+  perform t.as_user(a);
+  insert into storage.objects(bucket_id,name,owner_id)
+    values('profile-photos',a::text||'/avatar.webp',a);
+  perform t.as_user(b);
+  perform t.ok(t.n('select 1 from storage.objects where name like ''%/avatar.webp''')=1,
+    'active partner can read a profile photo');
+  perform t.ok(t.rows('delete from storage.objects where name like ''%/avatar.webp''')=0,
+    'partner cannot delete another user profile photo');
+  perform t.fails(format(
+    'insert into storage.objects(bucket_id,name,owner_id) values(%L,%L,%L)',
+    'profile-photos',a::text||'/stolen.webp',b
+  ));
+  perform t.as_user(c);
+  perform t.ok(t.n('select 1 from storage.objects where name like ''%/avatar.webp''')=0,
+    'unrelated account cannot read profile photos');
+
+  -- Data export is scoped to the signed-in user and includes all accessible categories.
+  perform t.as_user(a);
+  perform t.ok(public.export_my_data()->'profile'->>'id'=a::text,
+    'data export includes the caller profile');
+  perform t.ok(jsonb_array_length(public.export_my_data()->'diary')=2,
+    'data export includes own private and shared diary entries');
+  perform t.ok(jsonb_array_length(public.export_my_data()->'events')=1,
+    'data export includes accessible couple events');
+  perform t.ok(public.export_my_data() ? 'consent_history',
+    'data export includes consent history');
+  perform t.ok(jsonb_array_length(public.export_my_data()->'relationship_history')=1,
+    'data export includes relationship history');
+  perform t.ok(jsonb_array_length(public.export_my_data()->'invitation_history')>=1,
+    'data export includes safe invitation history');
+  perform t.ok(
+    not exists(
+      select 1 from jsonb_array_elements(public.export_my_data()->'invitation_history') as entry(value)
+      where entry.value ? 'token_hash'
+    ),
+    'data export never includes invitation token hashes'
+  );
+
   -- Cycle: raw data owner-only; partner view needs consent; revocable
   perform t.as_user(a); insert into public.cycle_records(user_id,period_start,cycle_length) values(a,current_date-3,30);
   perform t.fails(format(
@@ -128,16 +213,82 @@ begin
   update public.notifications_outbox set next_attempt_at=now() where dedupe_key='k1';
   perform public.claim_notifications(5); perform public.complete_notification((select id from public.notifications_outbox where dedupe_key='k1'),false,'boom');
   perform t.ok((select status from public.notifications_outbox where dedupe_key='k1')='dead', 'dead after max attempts');
+  -- Operational retention is bounded and does not touch relationship content.
+  perform t.as_admin();
+  insert into public.telegram_auth_nonces(init_data_hash,tg_id,auth_date,created_at)
+    values(repeat('b',64),3,now()-interval '2 days',now()-interval '2 days');
+  insert into public.telegram_auth_rate_limits(tg_id,window_start,request_count)
+    values(3,now()-interval '8 days',1);
+  insert into public.app_auth_sessions(session_id,user_id,started_at)
+    values(gen_random_uuid(),c,now()-interval '31 days');
+  insert into public.notifications_outbox(user_id,kind,dedupe_key,status,sent_at)
+    values(c,'test','old-sent','sent',now()-interval '31 days');
+  insert into public.notifications_outbox(user_id,kind,dedupe_key,status,created_at)
+    values(c,'test','old-dead','dead',now()-interval '91 days');
+  perform public.purge_expired_operational_data();
+  perform t.ok((select count(*) from public.telegram_auth_nonces where tg_id=3)=0,
+    'retention removes old Telegram replay hashes');
+  perform t.ok((select count(*) from public.telegram_auth_rate_limits where tg_id=3)=0,
+    'retention removes old rate-limit counters');
+  perform t.ok((select count(*) from public.app_auth_sessions where user_id=c)=0,
+    'retention removes expired session registry rows');
+  perform t.ok((select count(*) from public.notifications_outbox where dedupe_key in ('old-sent','old-dead'))=0,
+    'retention removes old outbox delivery metadata');
+
+  -- An inactive relationship container remains while any former member account exists.
+  perform t.as_admin();
+  perform public.leave_couple(c);
+  perform public.leave_couple(d);
+  delete from auth.users where id=c;
+  perform t.ok((select count(*) from public.couples where id=cd)=1,
+    'deleting one former partner does not erase the other partner relationship history');
+  perform t.ok((select count(*) from public.couple_members where couple_id=cd and user_id=d)=1,
+    'the remaining former member retains their relationship history');
+  perform t.as_user(d);
+  perform t.ok(jsonb_array_length(public.get_my_relationship_history())=2,
+    'relationship export preserves the former member join and leave events');
+
   -- Leaving keeps ownership; deleting the account purges private data only.
   -- Both partners' grants must be revoked so consent cannot silently revive after rejoining.
+  perform t.as_admin(); perform public.create_invitation(a,'h6');
   perform t.as_user(b); perform public.set_consent(ab,'notification_details',true);
-  perform t.as_admin(); perform public.leave_couple(a);
+  perform t.as_user(a); perform public.leave_my_couple();
+  perform t.as_admin();
+  perform t.ok((select count(*) from public.invitations where token_hash='h6' and revoked_at is not null)=1,
+    'leaving revokes the departing member pending invitation');
   perform t.ok(t.n('select 1 from public.sharing_consents where couple_id='''||ab||''' and granted')=0, 'all couple consents revoked on separation');
+  perform t.ok(t.n('select 1 from public.sharing_consent_events where user_id='''||b||''' and granted=false')>=1,
+    'separation records revocation of the partner''s grants too');
+  perform t.as_user(a);
+  perform t.ok(jsonb_array_length(public.get_my_relationship_history())=2,
+    'leaver can export both their join and leave events');
+  perform t.as_admin();
+  perform t.as_user(b);
+  perform t.ok(t.n('select 1 from storage.objects where name like ''%/avatar.webp''')=0,
+    'partner loses profile photo access after separation');
   perform t.as_user(a); perform t.ok(t.n('select 1 from public.diary_entries where id='''||p||'''')=1, 'leaver keeps own private entry');
   perform t.as_user(b); perform t.ok(t.n('select 1 from public.diary_entries where id='''||s||'''')=1, 'partner keeps shared entry after separation');
-  perform t.as_admin(); delete from auth.users where id=a;
+  perform t.as_admin();
+  insert into public.app_auth_sessions(session_id,user_id) values(gen_random_uuid(),a);
+  insert into public.telegram_auth_rate_limits(tg_id,window_start,request_count) values(1,now(),1);
+  perform public.prepare_account_deletion(a);
+  delete from auth.users where id=a;
   perform t.ok((select count(*) from public.diary_entries where id=p)=0, 'account deletion purges private entry');
+  perform t.ok((select count(*) from public.app_auth_sessions where user_id=a)=0,
+    'account deletion removes the user''s session registry rows');
+  perform t.ok((select count(*) from public.telegram_auth_nonces where tg_id=1)=0,
+    'account deletion removes Telegram replay metadata for that identity');
+  perform t.ok((select count(*) from public.telegram_auth_rate_limits where tg_id=1)=0,
+    'account deletion removes Telegram rate-limit metadata for that identity');
   perform t.ok((select count(*) from public.diary_entries where id=s and author_id is null)=1, 'shared entry kept, author anonymised');
+  perform t.ok((select count(*) from public.cycle_records where user_id=a)=0,
+    'account deletion removes private cycle records');
+  perform t.ok((select count(*) from public.mood_updates where user_id=a)=0,
+    'account deletion removes the deleted account mood history');
+  perform t.ok((select count(*) from public.events where title='Anniversary' and created_by is null)=1,
+    'shared events remain with the deleted creator anonymised');
+  perform t.ok((select count(*) from public.couple_members where couple_id=ab and user_id=b and left_at is null)=1,
+    'the remaining partner keeps the active couple after account deletion');
   -- Application session lifetime is enforced by the Auth custom access-token hook.
   perform t.as_admin();
   session_event := jsonb_build_object(

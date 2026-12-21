@@ -2,14 +2,14 @@
 
 ## Status
 
-This document describes the current repository state on `phase-0-stabilization`. It is an implementation map, not a claim that the product is production-ready.
+This document describes the implementation through `phase-2-privacy-lifecycle`. The Phase 0/1/2 branches are still review branches and are not merged or deployed; this is an implementation map, not a production-readiness claim.
 
 ## System boundaries
 
 - **Telegram Bot (`bot/`)**: trusted server-side adapter for Telegram commands and invitation flow.
 - **Telegram Mini App (`web/`)**: browser UI opened inside Telegram. It must treat all client input as untrusted.
 - **Supabase Auth**: application identity/session provider.
-- **Supabase Edge Function (`supabase/functions/tg-auth/`)**: validates Telegram WebApp `initData` and exchanges it for an application auth credential.
+- **Supabase Edge Functions (`supabase/functions/`)**: `tg-auth` validates Telegram WebApp `initData`; `delete-account` validates the signed-in user and performs server-side Auth deletion.
 - **PostgreSQL (`supabase/migrations/`)**: canonical persistence layer, constraints, security-definer RPCs and RLS.
 - **GitHub Actions (`.github/workflows/ci.yml`)**: syntax, migration/RLS and HMAC-vector checks.
 
@@ -40,11 +40,22 @@ This document describes the current repository state on `phase-0-stabilization`.
 - Offline and sync-error states are visible. Failed writes are not reported as saved and are not silently copied into browser storage.
 - The data adapter is separated from the HTML UI and has Node unit tests; PostgreSQL CI exercises synthetic two-user RLS boundaries.
 
+## Phase 2 privacy and relationship lifecycle
+
+- `set_consent` writes only effective changes to `sharing_consent_events`; users can read their own consent history, never their partner's.
+- `get_my_couple_lifecycle` returns the current user's active couple summary and only their own pending invitation metadata. It never returns token hashes.
+- `relationship_membership_events` records each join/leave transition so a leave-and-rejoin cycle does not overwrite the user's exportable relationship history.
+- `revoke_my_invitation` and `leave_my_couple` are authenticated RPCs scoped to `auth.uid()`. Leaving revokes all couple consents and unused invitations.
+- `export_my_data` is a security-invoker RPC. Safe history RPCs add relationship/invitation metadata without bypassing the caller's row-level permissions or exposing invitation hashes.
+- Profile photos are stored in the private `profile-photos` bucket at `<user-uuid>/<random-file>`. Owner-only writes and active-partner reads are enforced by Storage RLS. The browser uses authenticated downloads and revokes in-memory object URLs on reload/session end.
+- `delete-account` requires a Supabase JWT, exact allowed Origin and an explicit `DELETE` confirmation. It removes profile photo objects, invokes the service-only preparation RPC to end the relationship, and deletes the Auth user. Database cascades remove private records and anonymise shared diary authors.
+- `purge_expired_operational_data()` applies bounded retention to Telegram replay hashes (24h), rate-limit counters (7d), sessions (30d), and notification outbox records (30d sent / 90d failed or dead). `.github/workflows/retention.yml` invokes it daily from `main` once the required GitHub Actions secrets are configured.
+
 ## Current limitations
 
 - A real Telegram-to-Supabase browser sign-in and two-account acceptance run still requires a disposable Supabase project, deployed Edge Function/Auth hook configuration and disposable Telegram accounts.
 - Daily questions, notification delivery, and reminder scheduling are not implemented in the current bot adapter.
-- Profile photo upload, full consent management, invitation management and account lifecycle UI remain later phases.
+- The Phase 2 browser controls and database primitives are implemented but still require deployment and real Supabase/Telegram acceptance tests.
 - The frontend still has a single HTML view/controller file. Persistence is modularized, but full component-level frontend modularization is deferred to avoid a framework migration during the security integration phase.
 
 ## Environments

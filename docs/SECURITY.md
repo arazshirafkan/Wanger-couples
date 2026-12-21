@@ -16,6 +16,16 @@
 - Couple context exposes only the partner's display name and nickname through a membership-scoped security-definer RPC.
 - Relationship start date updates are checked against active couple membership.
 - Couple-size and invitation lifecycle constraints in database functions.
+- Authenticated lifecycle RPCs let a user inspect their own invitations, revoke an unused invitation, and leave only their own active couple.
+- Consent changes are append-only in a per-user history table; no-op requests do not create misleading audit events.
+- Join/leave transitions are recorded as per-user relationship events, including later re-joins; data export preserves this history.
+- Data export is a security-invoker RPC and does not expose invitation token hashes.
+- Private profile-photo Storage bucket with owner-only writes and active-partner authenticated reads.
+- Authenticated Storage downloads are used instead of long-lived signed URLs.
+- Account deletion Edge Function requires a valid Supabase JWT and exact allowed Origin; the service-role credential stays server-side.
+- Account deletion removes profile-photo objects, revokes couple sharing/invitations, then deletes the Auth user; DB cascades purge private data and anonymise shared diary authors.
+- Account deletion also removes authentication session, Telegram replay and rate-limit metadata.
+- Service-role-only operational retention function applies bounded cleanup windows; a GitHub Actions workflow invokes it daily from `main` once the required repository secrets are configured.
 - Application session registry and a 12-hour session lifetime hook.
 - Server-side bot configuration and non-root bot container.
 
@@ -28,9 +38,11 @@ These controls are code-level evidence only. They do not replace deployment veri
 3. Verify the Supabase Auth custom access-token hook is enabled and its role/permissions match the deployed project.
 4. Verify all table grants, RLS policies, security-definer function ownership and search paths on the target PostgreSQL/Supabase version.
 5. Test invitation creation/join/leave races with concurrent database sessions.
-6. Test account deletion, data export, storage object access and consent revocation end-to-end.
-7. Add browser E2E, bot handler tests, dependency/security scanning and operational alerting.
-8. Review abuse controls, logs and personal-data retention before any real-user pilot.
+6. Deploy the Phase 2 migration and `delete-account` Edge Function to a disposable Supabase project; verify exact `ALLOWED_ORIGIN`, `PROJECT_URL` and `SERVICE_ROLE_KEY` secrets.
+7. Run real authenticated two-account tests for consent history, invitation revocation, leaving, photo access after separation, export and account deletion.
+8. Configure a trusted daily invocation of `purge_expired_operational_data()` and set actual backup/platform-log retention in provider dashboards.
+9. Add browser E2E, bot handler tests, dependency/security scanning and operational alerting.
+10. Review abuse controls, logs and personal-data retention before any real-user pilot.
 
 ## Secret configuration: naming must be reconciled
 
@@ -58,6 +70,7 @@ These are separate runtime configurations. Do not assume similarly named variabl
 - No verified end-to-end Telegram/Supabase sign-in.
 - No verified production deployment or backup/restore rehearsal.
 - No browser E2E or two-user acceptance run.
+- Phase 2 Edge Function, Storage bucket, scheduler and backup-retention settings have not yet been verified in a real Supabase project.
 
 ## Required release policy
 

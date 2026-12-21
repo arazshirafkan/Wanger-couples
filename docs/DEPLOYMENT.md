@@ -32,6 +32,12 @@ From `supabase/functions/tg-auth/index.ts`:
 - `PROJECT_URL`
 - `SERVICE_ROLE_KEY`
 
+The account deletion function `supabase/functions/delete-account/index.ts` uses:
+
+- `ALLOWED_ORIGIN` (exact Mini App origin)
+- `PROJECT_URL` (or `SUPABASE_URL`)
+- `SERVICE_ROLE_KEY` (server-side only)
+
 Set these in the Supabase Edge Function secret store. Confirm the origin is the exact deployed Mini App origin. Do not place service-role values in frontend build variables.
 
 ## Database setup
@@ -77,6 +83,21 @@ These are packaging/syntax checks, not proof of Telegram delivery or database in
 - [ ] Telegram authentication E2E passes.
 - [ ] Two-user invitation and couple flow passes.
 - [ ] Backup and restore rehearsal completed.
+- [ ] Phase 2 migration applied in disposable Supabase and Storage bucket policies verified.
+- [ ] `delete-account` deployed with JWT verification and correct `ALLOWED_ORIGIN`, `PROJECT_URL`, `SERVICE_ROLE_KEY`.
+- [ ] Consent, invitation revocation, leave, photo access and account deletion tested with two disposable users.
+- [ ] `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` GitHub Actions secrets configured and the daily retention workflow verified.
+- [ ] Provider-managed backup and platform-log retention windows recorded and reviewed.
 - [ ] Logs and alerts checked for secret/PII leakage.
 - [ ] Rollback plan documented.
 - [ ] Production approval recorded.
+
+## Phase 2 privacy and lifecycle
+
+Apply `supabase/migrations/20261221010000_phase2_privacy_lifecycle.sql` after the Phase 1 migration. It adds consent audit history, safe relationship/invitation lifecycle RPCs, expanded data export, profile-photo Storage policies and operational retention.
+
+Deploy the `delete-account` Edge Function with JWT verification enabled (the repository's `supabase/config.toml` sets `verify_jwt = true`). The Mini App sends the current user's access token; the function verifies it and uses the service-role key only server-side.
+
+The migration creates a private `profile-photos` bucket with a 5 MB limit and JPEG/PNG/WebP MIME allowlist. The browser uses authenticated Storage downloads so partner access is checked by RLS; do not replace these with long-lived signed URLs.
+
+The repository includes `.github/workflows/retention.yml`, scheduled daily at 03:17 UTC. After this workflow is merged to the default branch, configure GitHub Actions repository secrets `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`; the workflow invokes `purge_expired_operational_data()` using the service-role key and prints only row-count metadata. It can also be run manually with `workflow_dispatch`. The function is not executable by `anon` or `authenticated`. Configure actual provider backup and platform-log retention separately; account deletion cannot immediately erase copies already present in provider-managed backups.

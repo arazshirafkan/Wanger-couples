@@ -10,6 +10,8 @@ A couples companion app built around a Telegram Bot, Telegram Mini App, and Supa
 - `web/`: Telegram Mini App frontend.
 - `supabase/migrations/`: database migrations (review and test before applying).
 - `supabase/functions/tg-auth/`: Telegram WebApp initData verification Edge Function.
+- `supabase/functions/delete-account/`: JWT-protected account deletion Edge Function.
+- `.github/workflows/retention.yml`: daily bounded cleanup of operational metadata after the workflow is merged and its Supabase repository secrets are configured.
 - `supabase/config.toml`: Supabase CLI configuration.
 - `tests/`: SQL test fixtures and RLS/domain test scripts.
 - `supabase/legacy/`: original schema retained for reference only. Do not apply it to a new or existing database.
@@ -21,6 +23,7 @@ A couples companion app built around a Telegram Bot, Telegram Mini App, and Supa
 - Telegram WebApp authentication verification, replay protection and database-backed rate limiting are implemented in the integration branch.
 - Core database tables, RLS policies, consent-aware views, couple/invitation RPCs and notification outbox foundations are present.
 - Phase 1 Mini App persistence is implemented on the `phase-1-persistence` branch: profile, mood, diary, events, cycle and relationship-date data use the authenticated Supabase session and RLS. It is not yet merged or deployed.
+- Phase 2 privacy and relationship lifecycle controls are implemented on the `phase-2-privacy-lifecycle` branch: consent history, invitation revocation, leave-couple, data export, account deletion, private profile photos and operational retention. It is not yet merged or deployed.
 - Daily questions, notification delivery workers and production operations are not complete.
 - Automated CI covers Python/inline-JavaScript syntax, PostgreSQL migrations and RLS/domain SQL tests, plus Deno type-check/HMAC test vectors. It does not yet cover real Telegram/Supabase/browser E2E behavior.
 

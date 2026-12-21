@@ -27,16 +27,22 @@ This roadmap separates implemented foundations from product capabilities that re
 - [ ] Verify data survives a real Telegram sign-out/re-authentication cycle against a disposable Supabase project.
 - [ ] Run browser acceptance with two real disposable Telegram test accounts.
 
-Phase 1 code and database tests are implemented on `phase-1-persistence`. The two final checks require a configured disposable Supabase environment and Telegram test accounts; CI's synthetic two-user PostgreSQL tests are not a substitute for that external integration test.
+Phase 1 code and database tests are implemented on `phase-1-persistence`. Phase 2 code and database tests are implemented on `phase-2-privacy-lifecycle` and are not yet merged or deployed. The two final checks require a configured disposable Supabase environment and Telegram test accounts; CI's synthetic two-user PostgreSQL tests are not a substitute for that external integration test.
 
 ## Phase 2 — Privacy and relationship lifecycle
 
-- [ ] Dedicated consent-management UI and consent history.
-- [ ] Invitation management and revocation UI.
-- [ ] Leave-couple flow.
-- [ ] Account deletion and data export flows.
-- [ ] Profile photo storage with ownership policies.
-- [ ] Retention and deletion behavior for logs and backups.
+- [x] Dedicated consent-management UI and per-user consent history.
+- [x] Invitation management and revocation UI.
+- [x] Leave-couple flow with revocation of both partners' grants.
+- [x] Account deletion Edge Function and private-data cascade/anonymisation behavior.
+- [x] RLS-respecting JSON data export.
+- [x] Private profile photo storage with owner-write and active-partner-read policies.
+- [x] Bounded retention function for replay hashes, rate limits, sessions and notification outbox.
+- [x] Daily GitHub Actions retention workflow (requires repository secrets and merge to default branch).
+- [x] Automated SQL tests for lifecycle, consent, export, storage and retention.
+- [ ] Deploy Phase 2 migration and account deletion function to disposable Supabase and test with disposable Telegram users.
+- [ ] Configure GitHub Actions retention secrets and verify a scheduled/manual run.
+- [ ] Set and document provider backup/platform-log retention.
 
 ## Phase 3 — Core couple experience
 

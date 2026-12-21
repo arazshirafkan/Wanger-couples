@@ -30,28 +30,43 @@
   }
   async function load(client,userId){
     const profile=unwrap(await client.from("profiles")
-      .select("id,display_name,nickname,birthday,tz,locale")
+      .select("id,display_name,nickname,birthday,tz,locale,photo_path")
       .eq("id",userId).maybeSingle());
     if(!profile) throw new Error("profile_missing");
-    const contexts=unwrap(await client.rpc("get_couple_context"));
+    const [contextsR,lifecycleR]=await Promise.all([
+      client.rpc("get_couple_context_v2"),
+      client.rpc("get_my_couple_lifecycle")
+    ]);
+    const contexts=unwrap(contextsR);
     const context=Array.isArray(contexts)?contexts[0]:contexts;
     const state={
       coupleId:context&&context.couple_id||null,
       partnerId:context&&context.partner_id||null,
       profile:{
         id:"u"+userId,name:profile.display_name||"Partner",nick:profile.nickname||"",
-        bday:profile.birthday||"",tz:profile.tz||"UTC",locale:profile.locale||"fa"
+        bday:profile.birthday||"",tz:profile.tz||"UTC",locale:profile.locale||"fa",
+        photoPath:profile.photo_path||"",photo:""
       },
       partnerProfile:context&&context.partner_id?{
         id:"u"+context.partner_id,
         name:context.partner_display_name||"Partner",
-        nick:context.partner_nickname||""
+        nick:context.partner_nickname||"",
+        photoPath:context.partner_photo_path||"",photo:""
       }:null,
       relationshipStartDate:context&&context.relationship_start_date||"",
-      status:[],cycle:null,events:[],diary:[],consents:[],partnerCycle:null
+      status:[],cycle:null,events:[],diary:[],consents:[],consentHistory:[],
+      partnerCycle:null,lifecycle:unwrap(lifecycleR)||null
     };
-    if(!state.coupleId) return state;
-    const [eventsR,diaryR,moodsR,cycleR,consentsR,partnerCycleR]=await Promise.all([
+    if(!state.coupleId){
+      if(state.profile.photoPath){
+        try{
+          const photo=unwrap(await client.storage.from("profile-photos").download(state.profile.photoPath));
+          state.profile.photo=URL.createObjectURL(photo);
+        }catch(_){state.profile.photo=""}
+      }
+      return state;
+    }
+    const [eventsR,diaryR,moodsR,cycleR,consentsR,partnerCycleR,historyR]=await Promise.all([
       client.from("events").select("id,title,event_date,icon,created_by,created_at")
         .eq("couple_id",state.coupleId).order("event_date",{ascending:true}),
       client.from("diary_entries").select("id,title,body,category,mood,visibility,author_id,created_at")
@@ -62,7 +77,11 @@
         .eq("user_id",userId).order("period_start",{ascending:false}).limit(1),
       client.from("sharing_consents").select("scope,granted")
         .eq("user_id",userId).eq("couple_id",state.coupleId),
-      client.rpc("partner_cycle_view",{p_couple:state.coupleId})
+      client.rpc("partner_cycle_view",{p_couple:state.coupleId}),
+      client.from("sharing_consent_events")
+        .select("scope,granted,occurred_at")
+        .eq("user_id",userId).eq("couple_id",state.coupleId)
+        .order("occurred_at",{ascending:false}).limit(50)
     ]);
     const events=unwrap(eventsR)||[];
     const diary=unwrap(diaryR)||[];
@@ -72,6 +91,18 @@
     state.diary=mapDiaryRows(diary);
     state.status=mapMoodRows(moods);
     state.consents=unwrap(consentsR)||[];
+    state.consentHistory=unwrap(historyR)||[];
+    const photoPaths=[
+      [state.profile,"photoPath"],
+      [state.partnerProfile,"photoPath"]
+    ];
+    await Promise.all(photoPaths.map(async ([profile,key])=>{
+      if(!profile||!profile[key])return;
+      try{
+        const photo=unwrap(await client.storage.from("profile-photos").download(profile[key]));
+        profile.photo=URL.createObjectURL(photo);
+      }catch(_){profile.photo=""}
+    }));
     state.cycle=cycles[0]?{
       id:userId,start:cycles[0].period_start,len:cycles[0].cycle_length
     }:null;
@@ -127,7 +158,54 @@
     }
     throw new Error("unsupported_operation");
   }
-  const api={load,save,mapMoodRows,mapDiaryRows,mapEventRows};
+
+  async function setConsent(client,coupleId,scope,granted){
+    if(!coupleId)throw new Error("couple_required");
+    return unwrap(await client.rpc("set_consent",{
+      p_couple:coupleId,p_scope:scope,p_granted:!!granted
+    }));
+  }
+  async function revokeInvitation(client,id){
+    return unwrap(await client.rpc("revoke_my_invitation",{p_invitation:id}));
+  }
+  async function leaveCouple(client){
+    return unwrap(await client.rpc("leave_my_couple"));
+  }
+  async function exportMyData(client){
+    return unwrap(await client.rpc("export_my_data"));
+  }
+  async function uploadProfilePhoto(client,userId,file,oldPath){
+    const allowed={"image/jpeg":"jpg","image/png":"png","image/webp":"webp"};
+    if(!file||!allowed[file.type])throw new Error("photo_type_invalid");
+    if(file.size>5*1024*1024)throw new Error("photo_too_large");
+    const path=userId+"/"+(crypto.randomUUID())+"."+allowed[file.type];
+    const uploaded=unwrap(await client.storage.from("profile-photos").upload(path,file,{
+      cacheControl:"3600",contentType:file.type,upsert:false
+    }));
+    try{
+      unwrap(await client.from("profiles").update({photo_path:path}).eq("id",userId));
+    }catch(error){
+      await client.storage.from("profile-photos").remove([path]);
+      throw error;
+    }
+    let cleanupWarning=false;
+    if(oldPath&&oldPath.startsWith(userId+"/")&&oldPath!==path){
+      const removed=await client.storage.from("profile-photos").remove([oldPath]);
+      cleanupWarning=!!removed.error;
+    }
+    return {path,cleanupWarning,uploaded};
+  }
+  async function removeProfilePhoto(client,userId,oldPath){
+    unwrap(await client.from("profiles").update({photo_path:null}).eq("id",userId));
+    let cleanupWarning=false;
+    if(oldPath&&oldPath.startsWith(userId+"/")){
+      const removed=await client.storage.from("profile-photos").remove([oldPath]);
+      cleanupWarning=!!removed.error;
+    }
+    return {cleanupWarning};
+  }
+  const api={load,save,setConsent,revokeInvitation,leaveCouple,exportMyData,
+    uploadProfilePhoto,removeProfilePhoto,mapMoodRows,mapDiaryRows,mapEventRows};
   root.WangerData=api;
   if(typeof module!=="undefined"&&module.exports) module.exports=api;
 })(typeof window!=="undefined"?window:globalThis);
