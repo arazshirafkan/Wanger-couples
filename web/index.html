@@ -42,7 +42,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 </style>
 </head>
 <body>
-<main id="app" role="main" aria-live="polite"></main>
+<main id="app" role="main"></main>
 <nav aria-label="Main navigation"><div class="bar" id="bar" role="tablist" aria-label="Couple sections"></div><button class="fab" id="fab" type="button" aria-label="Add item"></button></nav>
 <script src="./data.js"></script>
 <script>
@@ -339,7 +339,7 @@ function sheet(html,onSave,saveLabel){
   };
   return s;
 }
-function pick(root,sel){root.querySelectorAll(sel).forEach(el=>{el.setAttribute("role","button");el.tabIndex=0;const activate=()=>{root.querySelectorAll(sel).forEach(x=>x.classList.remove("on"));el.classList.add("on")};el.onclick=activate;el.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();activate()}}})}
+function pick(root,sel){root.querySelectorAll(sel).forEach(el=>{el.setAttribute("role","button");el.setAttribute("aria-label",el.dataset.v||el.textContent.trim());el.setAttribute("aria-pressed",String(el.classList.contains("on")));el.tabIndex=0;const activate=()=>{root.querySelectorAll(sel).forEach(x=>{x.classList.remove("on");x.setAttribute("aria-pressed","false")});el.classList.add("on");el.setAttribute("aria-pressed","true")};el.onclick=activate;el.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();activate()}}})}
 const sel=(root,sel)=>{const e=root.querySelector(sel+".on");return e?e.dataset.v:""};
 
 function home(){
@@ -374,7 +374,7 @@ function status(){
 function events(){
   const all=S.events.map(e=>({...e,...nextOcc(e.date)})).sort((a,b)=>a.days-b.days);
   const past=S.events.map(e=>({...e,d:daysSince(e.date)})).filter(e=>e.d>0);
-  let h='<div class="tabs"><button data-t="up" class="'+(evTab==="up"?"on":"")+'">Upcoming</button><button data-t="past" class="'+(evTab==="past"?"on":"")+'">Past</button></div>';
+  let h='<div class="tabs" role="tablist" aria-label="Event history"><button data-t="up" class="'+(evTab==="up"?"on":"")+'">Upcoming</button><button data-t="past" class="'+(evTab==="past"?"on":"")+'">Past</button></div>';
   if(evTab==="up")h+=all.length?all.map(e=>'<div class="card ev row sp"><div><b>'+esc((e.icon||"🎂")+" "+e.title)+'</b><div class="mute">'+e.o.toLocaleDateString(undefined,{month:"short",day:"numeric",timeZone:"UTC"})+'</div></div><div style="text-align:right"><span class="num">'+e.days+'</span><div class="mute">DAYS</div></div></div>').join(""):'<div class="empty">No events yet.<br>Tap ＋ to add a birthday or anniversary.</div>';
   else h+=past.length?past.map(e=>'<div class="card row sp"><b>'+esc((e.icon||"🎂")+" "+e.title)+'</b><span class="mute">'+e.date+' · '+e.d+' days ago</span></div>').join(""):'<div class="empty">Nothing here yet.</div>';
   return h;
