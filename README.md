@@ -24,7 +24,8 @@ A couples companion app built around a Telegram Bot, Telegram Mini App, and Supa
 - Core database tables, RLS policies, consent-aware views, couple/invitation RPCs and notification outbox foundations are present.
 - Phase 1 Mini App persistence is implemented on the `phase-1-persistence` branch: profile, mood, diary, events, cycle and relationship-date data use the authenticated Supabase session and RLS. It is not yet merged or deployed.
 - Phase 2 privacy and relationship lifecycle controls are implemented on the `phase-2-privacy-lifecycle` branch: consent history, invitation revocation, leave-couple, data export, account deletion, private profile photos and operational retention. It is not yet merged or deployed.
-- Daily questions, notification delivery workers and production operations are not complete.
+- Phase 3 core couple experience is implemented on `phase-3-core-experience`: Home/Mood/Diary/Events/Profile, recurring birthday and anniversary event types, daily miss-you signals, Persian/English locale preferences, IANA timezone validation and mobile accessibility improvements. It is not yet merged or deployed.
+- Phase 4 daily questions, Phase 5 notification delivery and Phase 6 release-readiness tooling are maintained in their own review branches; no phase branch is merged or deployed yet.
 - Automated CI covers Python/inline-JavaScript syntax, PostgreSQL migrations and RLS/domain SQL tests, plus Deno type-check/HMAC test vectors. It does not yet cover real Telegram/Supabase/browser E2E behavior.
 
 Read [Architecture](docs/ARCHITECTURE.md), [Security](docs/SECURITY.md), [Privacy](docs/PRIVACY.md), [Deployment](docs/DEPLOYMENT.md) and [Roadmap](docs/ROADMAP.md) before changing or deploying the system.
