@@ -74,6 +74,20 @@ begin
   perform t.as_user(c); perform t.ok(t.n('select 1 from public.diary_entries')=0, 'other couple sees nothing');
   perform t.as_user(e); perform t.ok(t.n('select 1 from public.diary_entries')=0, 'outsider sees nothing');
   perform t.fails('insert into public.diary_entries(couple_id,author_id,title,body) values('''||ab||''','''||e||''',''x'',''y'')');
+  -- Profile writes are self-only and do not expose private profile columns to a partner.
+  perform t.as_user(a);
+  update public.profiles set nickname='A nickname' where id=a;
+  perform t.as_user(b);
+  perform t.ok(t.n('select 1 from public.profiles where id='''||a||'''')=0, 'partner cannot read private profile row');
+  perform t.ok(t.n('select 1 from public.events')=0, 'empty event list before insert');
+  perform t.as_user(a);
+  insert into public.events(couple_id,created_by,title,event_date) values(ab,a,'Anniversary',current_date+30);
+  perform t.as_user(b);
+  perform t.ok(t.n('select 1 from public.events where title='Anniversary'')=1, 'active partner can read couple event');
+  perform t.ok(t.rows('update public.events set title=''tampered'' where title=''Anniversary''')=0, 'partner cannot edit another member event');
+  perform t.as_user(c);
+  perform t.ok(t.n('select 1 from public.events')=0, 'different couple cannot read events');
+  perform t.fails('insert into public.events(couple_id,created_by,title,event_date) values('''||ab||''','''||c||''',''bad'',current_date)');
   perform t.as_anon(); perform t.fails('select * from public.profiles'); perform t.fails('select * from public.diary_entries');
   -- Cycle: raw data owner-only; partner view needs consent; revocable
   perform t.as_user(a); insert into public.cycle_records(user_id,period_start,cycle_length) values(a,current_date-3,30);
