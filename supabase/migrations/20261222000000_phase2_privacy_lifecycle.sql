@@ -172,11 +172,8 @@ as $$
     'profile',(select to_jsonb(p) from public.profiles p where p.id=(select auth.uid())),
     'memberships',(select coalesce(jsonb_agg(to_jsonb(m)),'[]'::jsonb)
       from public.couple_members m where m.user_id=(select auth.uid())),
-    'couples',(select coalesce(jsonb_agg(jsonb_build_object(
-        'id',c.id,'relationship_start_date',c.relationship_start_date
-      )),'[]'::jsonb)
-      from public.couples c join public.couple_members m on m.couple_id=c.id
-      where m.user_id=(select auth.uid())),
+    'relationship',(select public.get_couple_context()),
+    'couple_lifecycle',(select public.get_my_couple_lifecycle()),
     'invitations',(select coalesce(jsonb_agg(jsonb_build_object(
         'id',i.id,'couple_id',i.couple_id,'expires_at',i.expires_at,
         'used_at',i.used_at,'revoked_at',i.revoked_at
