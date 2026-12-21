@@ -232,6 +232,10 @@ begin
   select couple_id into c from public.couple_members
     where user_id=(select auth.uid()) and left_at is null;
   if c is null then raise exception 'not_member'; end if;
+  perform 1 from public.couples where id=c for update;
+  if (select count(*) from public.couple_members where couple_id=c and left_at is null)<>2 then
+    raise exception 'partner_required';
+  end if;
   if not (select questions_enabled from public.couples where id=c) then
     raise exception 'questions_disabled';
   end if;
