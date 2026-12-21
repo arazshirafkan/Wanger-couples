@@ -112,3 +112,13 @@ Apply `supabase/migrations/20261222000000_phase4_daily_questions.sql` after the 
 The `daily-questions.yml` workflow runs every 15 minutes from `main` and can be dispatched manually. It requires the same GitHub Actions repository secrets as the retention workflow: `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. It only queues deduplicated `daily_question` outbox rows; it does not deliver Telegram messages. The Phase 5 worker is responsible for delivery, retries and quiet hours.
 
 New couples inherit the creator's profile timezone if it is a valid IANA timezone; otherwise UTC is used. Either active member can update the shared couple timezone, local reminder time and enabled flag from the Questions tab. Choose a timezone both partners understand because it defines the shared daily boundary.
+
+## Phase 5 notification delivery
+
+The existing trusted bot worker also runs the outbox dispatcher. Deploy the same revision of `bot/bot.py` and `bot/notifications.py`; the Docker image copies both modules. No additional GitHub secret is introduced. The bot host requires the existing `BOT_TOKEN`, `APP_URL`, `SUPABASE_URL` and server-only `SUPABASE_SERVICE_KEY`.
+
+Apply `supabase/migrations/20261222010000_phase5_notification_delivery.sql` after Phase 4. It adds user-owned notification preferences, lease tokens, cancellation state, bounded retries and quiet-hour deferrals. The Mini App exposes the user's notification timezone, quiet-hours interval and daily-question notification toggle in the question settings sheet.
+
+Run `python -m unittest discover -s tests -p 'test_*.py'`, the full CI PostgreSQL migration/RLS suite, and a disposable two-user Telegram acceptance test before enabling the worker in production. Verify a successful delivery, already-answered cancellation, disabled notification cancellation, overnight quiet-hour deferral, Telegram 429 retry, permanent blocked-user handling, stale-lease recovery and dead-letter log alerting.
+
+Monitor the bot host logs for `notification_dead_letters_present`. Telegram does not expose a sendMessage idempotency key; a crash between Telegram acceptance and the database acknowledgement can produce a duplicate on lease recovery. Do not describe this integration as exactly-once.

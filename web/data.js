@@ -55,8 +55,9 @@
       }:null,
       relationshipStartDate:context&&context.relationship_start_date||"",
       status:[],cycle:null,events:[],diary:[],consents:[],consentHistory:[],
-      partnerCycle:null,missYou:{my_count:0,partner_count:0,sent_today:false},lifecycle:unwrap(lifecycleR)||null,dailyQuestion:null
+      partnerCycle:null,missYou:{my_count:0,partner_count:0,sent_today:false},lifecycle:unwrap(lifecycleR)||null,dailyQuestion:null,notificationPreferences:null
     };
+    state.notificationPreferences=unwrap(await client.rpc("get_my_notification_preferences"))||null;
     if(!state.coupleId){
       if(state.profile.photoPath){
         try{
@@ -187,6 +188,13 @@
       p_timezone:timezone,p_delivery_time:deliveryTime+":00",p_enabled:!!enabled
     }));
   }
+  async function setNotificationPreferences(client,timezone,quietStart,quietEnd,enabledKinds){
+    if(!timezone||!/^([01]\d|2[0-3]):[0-5]\d$/.test(quietStart||"")||!/^([01]\d|2[0-3]):[0-5]\d$/.test(quietEnd||""))throw new Error("notification_preferences_invalid");
+    return unwrap(await client.rpc("set_my_notification_preferences",{
+      p_timezone:timezone,p_quiet_hours_start:quietStart+":00",
+      p_quiet_hours_end:quietEnd+":00",p_enabled_kinds:enabledKinds||[]
+    }));
+  }
   async function setConsent(client,coupleId,scope,granted){
     if(!coupleId)throw new Error("couple_required");
     return unwrap(await client.rpc("set_consent",{
@@ -232,8 +240,8 @@
     }
     return {cleanupWarning};
   }
-  const api={load,save,setConsent,revokeInvitation,leaveCouple,exportMyData,
-    uploadProfilePhoto,removeProfilePhoto,mapMoodRows,mapDiaryRows,mapEventRows,sendMissYou,submitDailyAnswer,setQuestionPreferences};
+  const api={load,save,setConsent,submitDailyAnswer,setQuestionPreferences,setNotificationPreferences,revokeInvitation,leaveCouple,exportMyData,
+    uploadProfilePhoto,removeProfilePhoto,mapMoodRows,mapDiaryRows,mapEventRows,sendMissYou};
   root.WangerData=api;
   if(typeof module!=="undefined"&&module.exports) module.exports=api;
 })(typeof window!=="undefined"?window:globalThis);

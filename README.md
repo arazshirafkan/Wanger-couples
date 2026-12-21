@@ -54,3 +54,7 @@ These checks validate syntax and packaging only, not live integration.
 ## Branch workflow
 
 Use feature branches, review the complete diff, run CI and test against disposable infrastructure. Merge only after acceptance criteria pass. Protect `main` with required CI checks and disallow force-push/deletion. The repository is currently public; changing visibility and enabling branch protection are owner-level release tasks.
+
+## Notifications (Phase 5)
+
+Daily-question reminders are queued by the Phase 4 scheduler and delivered by the trusted bot outbox worker. Per-user quiet hours and notification opt-in are configurable in the Mini App. Apply the Phase 5 migration after Phase 4 and deploy the bot with both `bot.py` and `notifications.py`. See [Deployment](docs/DEPLOYMENT.md) for staging checks and operational limits.
