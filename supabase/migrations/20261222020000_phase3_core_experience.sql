@@ -102,6 +102,24 @@ after delete on public.couple_members
 for each row execute function public.clear_miss_you_on_separation();
 revoke all on function public.clear_miss_you_on_separation() from public,anon,authenticated;
 
+-- The cycle's "today" boundary follows the owner's saved IANA timezone.
+create or replace function public.reject_future_cycle_record()
+returns trigger
+language plpgsql
+set search_path=''
+as $
+declare zone_name text;
+begin
+  select coalesce(p.tz,'UTC') into zone_name
+    from public.profiles p where p.id=new.user_id;
+  if new.period_start > (now() at time zone coalesce(zone_name,'UTC'))::date then
+    raise exception 'cycle_start_in_future';
+  end if;
+  return new;
+end
+$;
+revoke all on function public.reject_future_cycle_record() from public,anon,authenticated;
+
 create or replace function public.update_my_preferences(
   p_timezone text,
   p_locale text,
