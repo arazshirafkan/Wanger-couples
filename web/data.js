@@ -111,6 +111,8 @@
     if(kind==="cycle"){
       const length=Number(data.len)||28;
       if(length<15||length>60) throw new Error("cycle_length_invalid");
+      const start=String(data.start||"");
+      if(!start||start>new Date().toISOString().slice(0,10)) throw new Error("cycle_start_invalid");
       unwrap(await client.from("cycle_records").upsert({
         user_id:userId,period_start:data.start,cycle_length:length
       },{onConflict:"user_id,period_start"}));
