@@ -45,10 +45,12 @@ begin
     'couple context exposes only the active partner identity and couple'
   );
   perform public.set_relationship_start_date(ab, current_date - 365);
+  perform t.as_admin();
   perform t.ok(
     (select relationship_start_date from public.couples where id=ab)=current_date - 365,
     'active member can set the relationship start date'
   );
+  perform t.as_user(a);
   perform t.fails(format(
     'select public.set_relationship_start_date(%L, %L)',
     cd, current_date
