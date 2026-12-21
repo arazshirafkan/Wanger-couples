@@ -91,8 +91,8 @@ async function load(){
   if(state.coupleId)S.meta.push({id:"couple",since:state.relationshipStartDate});
   syncError="";
 }
-window.addEventListener("online",async()=>{isLoading=true;render();try{await load()}catch(e){syncError="Data could not be loaded. Check the connection and retry."}finally{isLoading=false;render()}});
-window.addEventListener("offline",()=>render());
+window.addEventListener("online",async()=>{if(!sb||!me)return;isLoading=true;render();try{await load()}catch(e){syncError="Data could not be loaded. Check the connection and retry."}finally{isLoading=false;render()}});
+window.addEventListener("offline",()=>{if(sb&&me)render()});
 (async()=>{
   if(!TG){
     showGate("Open this app inside Telegram. Web access is disabled.");
