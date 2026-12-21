@@ -303,6 +303,7 @@ function questions(){
   const d=S.dailyQuestion||{},q=d.question||{};
   if(d.waiting_for_partner)return '<div class="card"><h2>Daily questions 💬</h2><p class="mute">Your partner needs to join before daily questions can begin.</p></div>';
   if(!q.id)return '<div class="card"><h2>Daily questions 💬</h2><p class="mute">Today’s question is not available yet. Refresh and try again.</p></div>';
+  if(d.enabled===false)return '<div class="card"><h2>Daily questions 💬</h2><p class="mute">Daily questions are paused for this couple.</p><button class="btn" id="questionSettings">Settings</button></div>';
   const locale=(S.meta.find(x=>x.id==="u"+me)||{}).locale||"en";
   const fa=locale==="fa",prompt=fa?q.prompt_fa:q.prompt_en;
   const category=fa?q.category_fa:q.category_en;
