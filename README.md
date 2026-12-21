@@ -11,6 +11,7 @@ A couples companion app built around a Telegram Bot, Telegram Mini App, and Supa
 - `supabase/migrations/`: database migrations (review and test before applying).
 - `supabase/functions/tg-auth/`: Telegram WebApp initData verification Edge Function.
 - `supabase/functions/delete-account/`: JWT-protected account deletion Edge Function.
+- `.github/workflows/retention.yml`: daily bounded cleanup of operational metadata after the workflow is merged and its Supabase repository secrets are configured.
 - `supabase/config.toml`: Supabase CLI configuration.
 - `tests/`: SQL test fixtures and RLS/domain test scripts.
 - `supabase/legacy/`: original schema retained for reference only. Do not apply it to a new or existing database.
