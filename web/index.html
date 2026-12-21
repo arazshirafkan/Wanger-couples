@@ -300,7 +300,7 @@ function wire(){
     pick(a=document,"#mg .m");pick(document,"#ag .chip");
     g("share").onclick=async()=>{const m=document.querySelector("#mg .m.on");if(!m)return toast("Pick a mood first");
       const ac=document.querySelector("#ag .chip.on");
-      await put("status",me,{emoji:m.dataset.e,label:m.dataset.v,act:ac?ac.dataset.v:"",note:g("nt").value.trim(),ts:Date.now()});toast("Status shared 💕");tab="home";render()}}
+      const saved=await put("status",me,{emoji:m.dataset.e,label:m.dataset.v,act:ac?ac.dataset.v:"",note:g("nt").value.trim(),share:g("mshare").checked});if(saved){tab="home";render()}}}
   if(tab==="events")document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{evTab=b.dataset.t;render()});
   if(tab==="diary"){
     const q=g("q");q.oninput=()=>{window._q=q.value;const p=q.selectionStart;render2()};
@@ -314,16 +314,16 @@ function addEvent(){
     await put("events","e"+Date.now(),{title:t,date:d,icon:sel(s,"#ic .chip")||"🎂"})});pick(s,"#ic .chip");
 }
 function addDiary(){
-  const s=sheet('<h3>New entry</h3><input id="t" placeholder="Title your memory…"><div class="mute">Category</div><div id="cg">'+CATS.map(c=>'<span class="chip" data-v="'+c+'">'+c+'</span>').join("")+'</div><div class="mute">How did you feel?</div><div id="mg2" class="moods">'+["🥰","😂","🥺","😡","😴","🥳","😎","😢","🤗","😍"].map(e=>'<div class="m" data-v="'+e+'">'+e+'</div>').join("")+'</div><textarea id="tx" placeholder="Dear diary, today was wonderful because…"></textarea>',async s=>{
+  const s=sheet('<h3>New entry</h3><input id="t" placeholder="Title your memory…"><div class="mute">Who can read this?</div><select id="visibility"><option value="shared">Shared with my partner</option><option value="private">Private, only me</option></select><div class="mute">Category</div><div id="cg">'+CATS.map(c=>'<span class="chip" data-v="'+c+'">'+c+'</span>').join("")+'</div><div class="mute">How did you feel?</div><div id="mg2" class="moods">'+["🥰","😂","🥺","😡","😴","🥳","😎","😢","🤗","😍"].map(e=>'<div class="m" data-v="'+e+'">'+e+'</div>').join("")+'</div><textarea id="tx" placeholder="Dear diary, today was wonderful because…"></textarea>',async s=>{
     const t=s.querySelector("#t").value.trim(),x=s.querySelector("#tx").value.trim();if(!t||!x){toast("Add a title and some text");return false}
-    await put("diary","d"+Date.now(),{title:t,text:x,cat:sel(s,"#cg .chip"),mood:sel(s,"#mg2 .m"),uid:me,ts:Date.now()});tab="diary";render()},"Publish");
+    const saved=await put("diary","d"+Date.now(),{title:t,text:x,cat:sel(s,"#cg .chip"),mood:sel(s,"#mg2 .m"),visibility:s.querySelector("#visibility").value,uid:me,ts:Date.now()});if(saved){tab="diary";render()}}, "Publish");
   pick(s,"#cg .chip");pick(s,"#mg2 .m");
 }
 function cycleSheet(){
-  const c=mine("cycle")||{};
-  sheet('<h3>My period</h3><div class="mute">First day of your last period</div><input id="st" type="date" value="'+esc(c.start||"")+'"><div class="mute">Cycle length (days)</div><input id="ln" type="number" min="21" max="45" value="'+esc(c.len||28)+'"><label class="row"><input id="sh" type="checkbox" style="width:auto" '+(c.share===false?"":"checked")+'> Share my cycle phase with my partner</label><div class="mute">You control this. Turn it off any time.</div>',async s=>{
+  const c=mine("cycle")||{},cycleShared=S.consents.some(x=>x.scope==="cycle_phase"&&x.granted);
+  sheet('<h3>My period</h3><div class="mute">First day of your last period</div><input id="st" type="date" value="'+esc(c.start||"")+'"><div class="mute">Cycle length (days)</div><input id="ln" type="number" min="15" max="60" value="'+esc(c.len||28)+'"><label class="row"><input id="sh" type="checkbox" style="width:auto" '+(cycleShared?"checked":"")+'> Share estimated cycle phase with my partner</label><div class="mute">Exact dates stay private. Sharing is optional and revocable.</div>',async s=>{
     const st=s.querySelector("#st").value;if(!st){toast("Pick a date");return false}
-    await put("cycle",me,{start:st,len:+s.querySelector("#ln").value||28,share:s.querySelector("#sh").checked})});
+    return await put("cycle",me,{start:st,len:+s.querySelector("#ln").value||28,share:s.querySelector("#sh").checked})});
 }
 function settings(){
   const since=(S.meta.find(x=>x.id==="couple")||{}).since||"";
