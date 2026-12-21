@@ -11,6 +11,10 @@
 - Admin-controlled Telegram identity binding in Supabase `app_metadata`.
 - RLS-enabled application tables and restrictive default grants in the core migration.
 - Consent-gated partner views for sensitive data.
+- Phase 1 browser data access uses the authenticated Supabase session and RLS; no service-role credential is shipped to the Mini App.
+- Mood sharing is opt-in; diary entries distinguish private from shared; raw cycle records remain owner-only and partner access returns an estimated phase only after consent.
+- Couple context exposes only the partner's display name and nickname through a membership-scoped security-definer RPC.
+- Relationship start date updates are checked against active couple membership.
 - Couple-size and invitation lifecycle constraints in database functions.
 - Application session registry and a 12-hour session lifetime hook.
 - Server-side bot configuration and non-root bot container.
