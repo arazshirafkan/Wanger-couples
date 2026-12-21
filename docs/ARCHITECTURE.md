@@ -44,11 +44,12 @@ This document describes the implementation through `phase-2-privacy-lifecycle`. 
 
 - `set_consent` writes only effective changes to `sharing_consent_events`; users can read their own consent history, never their partner's.
 - `get_my_couple_lifecycle` returns the current user's active couple summary and only their own pending invitation metadata. It never returns token hashes.
+- `relationship_membership_events` records each join/leave transition so a leave-and-rejoin cycle does not overwrite the user's exportable relationship history.
 - `revoke_my_invitation` and `leave_my_couple` are authenticated RPCs scoped to `auth.uid()`. Leaving revokes all couple consents and unused invitations.
 - `export_my_data` is a security-invoker RPC. Safe history RPCs add relationship/invitation metadata without bypassing the caller's row-level permissions or exposing invitation hashes.
 - Profile photos are stored in the private `profile-photos` bucket at `<user-uuid>/<random-file>`. Owner-only writes and active-partner reads are enforced by Storage RLS. The browser uses authenticated downloads and revokes in-memory object URLs on reload/session end.
 - `delete-account` requires a Supabase JWT, exact allowed Origin and an explicit `DELETE` confirmation. It removes profile photo objects, invokes the service-only preparation RPC to end the relationship, and deletes the Auth user. Database cascades remove private records and anonymise shared diary authors.
-- `purge_expired_operational_data()` applies bounded retention to Telegram replay hashes (24h), rate-limit counters (7d), sessions (30d), and notification outbox records (30d sent / 90d failed or dead). A trusted daily scheduler still needs to be configured in the deployed environment.
+- `purge_expired_operational_data()` applies bounded retention to Telegram replay hashes (24h), rate-limit counters (7d), sessions (30d), and notification outbox records (30d sent / 90d failed or dead). `.github/workflows/retention.yml` invokes it daily from `main` once the required GitHub Actions secrets are configured.
 
 ## Current limitations
 
