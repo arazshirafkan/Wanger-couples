@@ -66,9 +66,10 @@ async function put(n,id,data){
     const kind=n==="meta"?(id==="couple"?"relationship":"profile"):
       ({status:"status",diary:"diary",events:"event",cycle:"cycle"})[n];
     await WangerData.save(sb,me,coupleId,kind,data);
-    await load();
+    try{await load();syncError=""}
+    catch(refreshError){syncError="Your change was saved, but the latest data could not be refreshed. Use Retry sync."}
     render();
-    toast("Saved securely.");
+    toast(syncError?"Saved. Refresh is still pending.":"Saved securely.");
     return true;
   }catch(error){
     console.error("Wanger save failed:",error);
