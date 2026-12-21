@@ -86,7 +86,7 @@ security definer
 set search_path=''
 as $
 begin
-  if old.left_at is null and new.left_at is not null then
+  if tg_op='DELETE' or (old.left_at is null and new.left_at is not null) then
     delete from public.miss_you_signals where couple_id=old.couple_id;
   end if;
   return new;
@@ -95,6 +95,10 @@ $;
 drop trigger if exists clear_miss_you_after_separation on public.couple_members;
 create trigger clear_miss_you_after_separation
 after update of left_at on public.couple_members
+for each row execute function public.clear_miss_you_on_separation();
+drop trigger if exists clear_miss_you_after_member_delete on public.couple_members;
+create trigger clear_miss_you_after_member_delete
+after delete on public.couple_members
 for each row execute function public.clear_miss_you_on_separation();
 revoke all on function public.clear_miss_you_on_separation() from public,anon,authenticated;
 
