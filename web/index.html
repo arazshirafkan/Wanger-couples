@@ -408,7 +408,7 @@ async function exportMyData(){
     const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
     const url=URL.createObjectURL(blob),a=document.createElement("a");
     a.href=url;a.download="wanger-couples-export-"+today()+".json";
-    document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
     toast("Your data export is ready.");
   }catch(error){toast("Data export failed. Please retry.");}
 }
