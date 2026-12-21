@@ -74,6 +74,10 @@ docker build -f bot/Dockerfile -t wanger-couples-bot ./bot
 
 These are packaging/syntax checks, not proof of Telegram delivery or database integration.
 
+## Integrated acceptance test plan
+
+Use [docs/TEST_PLAN.md](TEST_PLAN.md) as the authoritative disposable-environment test matrix for authentication, two-user privacy, lifecycle, core couple features, daily questions, Telegram notifications, account deletion, restore, monitoring and release exit criteria. Record evidence for every test; synthetic CI tests do not count as real-environment acceptance.
+
 ## Release checklist
 
 - [ ] Correct environment variables configured in trusted secret stores.
