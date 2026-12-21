@@ -55,7 +55,7 @@
       }:null,
       relationshipStartDate:context&&context.relationship_start_date||"",
       status:[],cycle:null,events:[],diary:[],consents:[],consentHistory:[],
-      partnerCycle:null,missYou:{my_count:0,partner_count:0,sent_today:false},lifecycle:unwrap(lifecycleR)||null
+      partnerCycle:null,missYou:{my_count:0,partner_count:0,sent_today:false},lifecycle:unwrap(lifecycleR)||null,dailyQuestion:null
     };
     if(!state.coupleId){
       if(state.profile.photoPath){
@@ -66,7 +66,7 @@
       }
       return state;
     }
-    const [eventsR,diaryR,moodsR,cycleR,consentsR,partnerCycleR,historyR,missYouR]=await Promise.all([
+    const [eventsR,diaryR,moodsR,cycleR,consentsR,partnerCycleR,historyR,missYouR,dailyQuestionR]=await Promise.all([
       client.from("events").select("id,title,event_date,icon,event_type,created_by,created_at")
         .eq("couple_id",state.coupleId).order("event_date",{ascending:true}),
       client.from("diary_entries").select("id,title,body,category,mood,visibility,author_id,created_at")
@@ -82,7 +82,8 @@
         .select("scope,granted,occurred_at")
         .eq("user_id",userId).eq("couple_id",state.coupleId)
         .order("occurred_at",{ascending:false}).limit(50),
-      client.rpc("get_miss_you_counts")
+      client.rpc("get_miss_you_counts"),
+      client.rpc("get_daily_question")
     ]);
     const events=unwrap(eventsR)||[];
     const diary=unwrap(diaryR)||[];
@@ -95,6 +96,7 @@
     state.consentHistory=unwrap(historyR)||[];
     const missRows=unwrap(missYouR)||[];
     state.missYou=Array.isArray(missRows)?(missRows[0]||state.missYou):missRows;
+    state.dailyQuestion=unwrap(dailyQuestionR)||null;
     const photoPaths=[
       [state.profile,"photoPath"],
       [state.partnerProfile,"photoPath"]
