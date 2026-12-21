@@ -78,6 +78,26 @@ $$;
 revoke all on function public.send_miss_you() from public,anon;
 grant execute on function public.send_miss_you() to authenticated;
 
+-- Never carry an old relationship's aggregate signals into a later pairing.
+create or replace function public.clear_miss_you_on_separation()
+returns trigger
+language plpgsql
+security definer
+set search_path=''
+as $
+begin
+  if old.left_at is null and new.left_at is not null then
+    delete from public.miss_you_signals where couple_id=old.couple_id;
+  end if;
+  return new;
+end
+$;
+drop trigger if exists clear_miss_you_after_separation on public.couple_members;
+create trigger clear_miss_you_after_separation
+after update of left_at on public.couple_members
+for each row execute function public.clear_miss_you_on_separation();
+revoke all on function public.clear_miss_you_on_separation() from public,anon,authenticated;
+
 create or replace function public.update_my_preferences(
   p_timezone text,
   p_locale text,
