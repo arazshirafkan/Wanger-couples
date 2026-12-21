@@ -120,6 +120,11 @@
         tz:data.tz||"UTC",locale:data.locale||"fa"
       }).eq("id",userId));
     }
+    if(kind==="settings"){
+      return unwrap(await client.rpc("update_my_preferences",{
+        p_timezone:data.tz,p_locale:data.locale,p_relationship_start_date:data.since||null
+      }));
+    }
     if(!coupleId) throw new Error("couple_required");
     if(kind==="status"){
       unwrap(await client.rpc("set_consent",{
@@ -153,11 +158,6 @@
       },{onConflict:"user_id,period_start"}));
       return unwrap(await client.rpc("set_consent",{
         p_couple:coupleId,p_scope:"cycle_phase",p_granted:!!data.share
-      }));
-    }
-    if(kind==="settings"){
-      return unwrap(await client.rpc("update_my_preferences",{
-        p_timezone:data.tz,p_locale:data.locale,p_relationship_start_date:data.since||null
       }));
     }
     if(kind==="relationship"){
