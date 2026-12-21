@@ -84,6 +84,7 @@ async function put(n,id,data){
 }
 async function load(){
   const state=await WangerData.load(sb,me);
+  S.meta.forEach(profile=>{if(profile.photo&&profile.photo.startsWith("blob:"))URL.revokeObjectURL(profile.photo)});
   coupleId=state.coupleId;partnerId=state.partnerId;
   S.status=state.status;S.cycle=state.cycle?[state.cycle]:[];
   S.events=state.events;S.diary=state.diary;S.consents=state.consents;
@@ -201,6 +202,7 @@ window.addEventListener("offline",()=>{if(sb&&me)render()});
     // revocation), immediately clear in-memory app data and return to the gate.
     sb.auth.onAuthStateChange((event)=>{
       if(event==="SIGNED_OUT"){
+        S.meta.forEach(profile=>{if(profile.photo&&profile.photo.startsWith("blob:"))URL.revokeObjectURL(profile.photo)});
         me=null;
         Object.values(S).forEach(items=>{if(Array.isArray(items))items.splice(0,items.length)});
         S.partnerCycle=null;S.lifecycle=null;S.consentHistory=[];S.consents=[];
@@ -408,6 +410,7 @@ function deleteAccountSheet(){
     const body=await result.json().catch(()=>({}));
     if(!result.ok||body.deleted!==true)throw new Error(body.error||"account_deletion_failed");
     try{await sb.auth.signOut({scope:"local"})}catch(_){}
+    S.meta.forEach(profile=>{if(profile.photo&&profile.photo.startsWith("blob:"))URL.revokeObjectURL(profile.photo)});
     me=null;coupleId=null;partnerId=null;
     Object.keys(S).forEach(key=>{if(Array.isArray(S[key]))S[key]=[];else S[key]=null});
     showGate("Your account and private data have been deleted.");
