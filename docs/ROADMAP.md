@@ -1,98 +1,92 @@
 # Wanger Couples Roadmap
 
-This roadmap separates implemented foundations from product capabilities that remain incomplete.
+This roadmap distinguishes implemented code and automated checks from external acceptance and release gates. A checked implementation item does not imply a live deployment or real-user acceptance.
 
 ## Phase 0 — Architecture stabilization
 
-- [x] Identify the integration branch and compare it with `main`.
-- [x] Document current system boundaries and implemented controls.
-- [x] Record privacy principles and deployment requirements.
-- [x] Record CI scope and release blockers.
-- [ ] Resolve repository visibility.
-- [ ] Enforce branch protection/ruleset on `main`.
-- [ ] Review the full integration diff and merge it through an approved PR.
-- [ ] Complete a real Telegram/Supabase authentication test.
+- [x] Establish the integration baseline, architecture, privacy and security documentation.
+- [x] Add CI for Python/inline JavaScript, PostgreSQL/RLS and Deno/HMAC checks.
+- [ ] Change repository visibility from public to private.
+- [ ] Enforce branch protection/ruleset on `main` (required CI; block force-push and deletion).
+- [ ] Review and merge the complete PR chain in dependency order after acceptance gates pass.
+- [ ] Complete real Telegram/Supabase authentication and Auth-hook checks with disposable accounts.
 
 ## Phase 1 — Safe frontend/backend integration
 
-- [x] Implement RLS-safe profile reads and updates.
-- [x] Persist mood updates, with explicit opt-in consent for partner visibility.
-- [x] Persist diary entries with shared/private visibility.
-- [x] Persist couple events.
-- [x] Persist owner-only cycle records and consent-gated estimated partner views.
-- [x] Persist the relationship start date through a membership-checked RPC.
-- [x] Add loading, error, retry and offline states; do not silently fall back to local-only writes.
-- [x] Add deterministic frontend data-mapping tests.
-- [x] Expand PostgreSQL tests for profile, event, diary, mood, cycle and membership boundaries.
-- [ ] Verify data survives a real Telegram sign-out/re-authentication cycle against a disposable Supabase project.
-- [ ] Run browser acceptance with two real disposable Telegram test accounts.
-
-Phase 1 code and database tests are implemented on `phase-1-persistence`. Phase 2 code and database tests are implemented on `phase-2-privacy-lifecycle` and are not yet merged or deployed. The two final checks require a configured disposable Supabase environment and Telegram test accounts; CI's synthetic two-user PostgreSQL tests are not a substitute for that external integration test.
+- [x] Persist profile, mood, diary, events, cycle and relationship-date data through authenticated Supabase/RLS paths.
+- [x] Add loading, offline, retry and synchronization-error states.
+- [x] Add frontend adapter and PostgreSQL two-user/RLS tests.
+- [ ] Verify data survives Telegram sign-out/re-authentication against disposable Supabase.
+- [ ] Complete two-account browser acceptance.
 
 ## Phase 2 — Privacy and relationship lifecycle
 
-- [x] Dedicated consent-management UI and per-user consent history.
-- [x] Invitation management and revocation UI.
-- [x] Leave-couple flow with revocation of both partners' grants.
-- [x] Account deletion Edge Function and private-data cascade/anonymisation behavior.
-- [x] RLS-respecting JSON data export.
-- [x] Private profile photo storage with owner-write and active-partner-read policies.
-- [x] Bounded retention function for replay hashes, rate limits, sessions and notification outbox.
-- [x] Daily GitHub Actions retention workflow (requires repository secrets and merge to default branch).
-- [x] Automated SQL tests for lifecycle, consent, export, storage and retention.
-- [ ] Deploy Phase 2 migration and account deletion function to disposable Supabase and test with disposable Telegram users.
-- [ ] Configure GitHub Actions retention secrets and verify a scheduled/manual run.
-- [ ] Set and document provider backup/platform-log retention.
+- [x] Consent management and consent history.
+- [x] Invitation revocation, leave-couple and relationship event history.
+- [x] RLS-respecting data export and JWT-protected account deletion.
+- [x] Private profile-photo Storage policies and cleanup behavior.
+- [x] Bounded operational retention function and scheduled workflow.
+- [x] Automated SQL/RLS regression tests.
+- [ ] Apply migrations and deploy the deletion function to disposable Supabase; test with disposable Telegram users.
+- [ ] Configure retention workflow secrets and verify a scheduled/manual run.
+- [ ] Record provider backup and platform-log retention settings.
 
 ## Phase 3 — Core couple experience
 
-- [x] Complete Home, Mood, Diary, Events and Profile flows on the authenticated Supabase adapter.
-- [x] Add recurring shared birthday, anniversary and custom event types.
-- [x] Add a privacy-safe daily miss-you signal, limited to one signal per active member per couple-local day; expose aggregate counts only.
-- [x] Persist fa/en language and IANA timezone preferences; validate timezone names in PostgreSQL and use the selected timezone for date boundaries.
-- [x] Improve mobile accessibility with 44px touch targets, visible focus, keyboard-operable controls, semantic navigation and reduced-motion support.
-- [x] Add frontend adapter tests and PostgreSQL two-user/RLS/domain tests.
-- [ ] Run real Telegram Mini App usability/accessibility acceptance with two disposable accounts; deferred to final integrated test pass.
-
-Phase 3 code and automated database/frontend tests are implemented on `phase-3-core-experience`. Real-device acceptance remains an external release gate and is not represented as passed.
+- [x] Authenticated Home, Mood, Diary, Events and Profile flows.
+- [x] Recurring birthdays, anniversaries and custom events.
+- [x] Privacy-safe daily miss-you signal with aggregate-only exposure.
+- [x] Persian/English localization, IANA timezone preferences and timezone-aware date boundaries.
+- [x] Mobile accessibility improvements and frontend/PostgreSQL regression tests.
+- [ ] Complete real-device Persian RTL, accessibility and two-user usability acceptance.
 
 ## Phase 4 — Daily questions
 
 - [x] Bilingual question bank with five categories and 30 original prompts.
-- [x] Couple-local daily question selection with stable one-question-per-couple/day assignment.
-- [x] One answer per active member per question/day; duplicate submissions are rejected.
-- [x] First answer stays private; both answers are revealed only after both active partners submit.
-- [x] Shared IANA timezone and configurable local reminder time.
-- [x] Fifteen-minute scheduler queues deduplicated outbox reminders after the couple-local delivery time.
-- [x] Mini App Questions tab, answer submission, completion state and schedule settings.
-- [x] PostgreSQL two-user RLS/domain tests and frontend adapter tests.
-- [ ] Deploy Phase 4 migration to disposable Supabase and test schedule/answer behavior with two disposable Telegram accounts.
-- [ ] Configure GitHub Actions Supabase secrets and verify a scheduled/manual daily-question enqueue run.
-- [x] Telegram delivery is implemented in Phase 5; Phase 4 remains the enqueue-only scheduler.
+- [x] Stable couple-local daily question selection.
+- [x] One answer per active member/day; first answer hidden until both current partners respond.
+- [x] Timezone and local delivery-time preferences.
+- [x] Fifteen-minute scheduler enqueues deduplicated Outbox reminders.
+- [x] Mini App question, answer, completion and settings flows.
+- [x] PostgreSQL privacy/timezone/re-pairing/scheduler tests and frontend adapter tests.
+- [ ] Apply migration to disposable Supabase and test with two disposable accounts.
+- [ ] Configure workflow secrets and verify manual/scheduled enqueue.
 
 ## Phase 5 — Notifications
 
-- [x] Trusted Telegram outbox worker running alongside the bot process.
-- [x] Telegram delivery adapter for daily-question reminders.
-- [x] Fresh lease tokens, stale-lease recovery and stale-worker completion protection.
-- [x] Bounded exponential retry/backoff, Telegram RetryAfter support and permanent-error dead lettering.
-- [x] Per-user IANA timezone, quiet hours and enabled notification-kind preferences.
-- [x] Mini App controls for personal quiet hours and daily-question notification opt-in.
+- [x] Trusted Telegram Outbox worker and daily-question delivery adapter.
+- [x] Per-claim lease tokens, stale-lease recovery and stale-worker protection.
+- [x] Bounded exponential retry/backoff, Telegram RetryAfter handling and permanent-error dead lettering.
+- [x] Per-user IANA timezone, quiet hours and notification opt-in controls.
 - [x] Worker rechecks active membership, question enablement and answer state before delivery.
-- [x] Dead-letter count log events and operational alert instructions.
-- [x] Unit tests for overnight quiet hours, boundaries and DST transition.
-- [ ] Run disposable two-user Telegram acceptance tests and verify bot-host log alerts.
+- [x] Unit and PostgreSQL tests for quiet hours, DST, retry/dead-letter and lease behavior.
+- [ ] Run disposable two-user Telegram acceptance tests (success, cancellation, quiet hours, 429, blocked user, stale lease).
+- [ ] Verify bot-host dead-letter logs and live alerts.
 - [ ] Confirm delivery behavior on the actual bot host before production enablement.
 
-Telegram Bot API does not provide an idempotency key for sendMessage. A crash after Telegram accepts a message but before the outbox acknowledgement can still cause a duplicate; the worker uses leased claims and stale-worker protection but does not promise exactly-once delivery.
+Telegram Bot API `sendMessage` has no idempotency key. A crash after Telegram accepts a message but before Outbox acknowledgement can still cause a duplicate; exactly-once delivery is not promised.
 
 ## Phase 6 — Release readiness
 
-- [ ] Browser E2E and two-user acceptance.
-- [ ] Security and privacy review.
-- [ ] Load/performance checks.
-- [ ] Backup/restore rehearsal.
-- [ ] Monitoring, incident and rollback procedures.
-- [ ] Small opt-in pilot followed by issue triage.
+- [x] Bot liveness/readiness endpoints and container health check.
+- [x] Static release preflight and optional protected-runtime environment validation.
+- [x] CI health tests, preflight, Python compilation, shell validation and Docker build.
+- [x] Guarded disposable-database restore rehearsal script.
+- [x] Staging performance-inspection script.
+- [x] Operations runbook for alerting, incident containment, rollback, restore and opt-in pilot.
+- [ ] Browser E2E and full two-user Telegram/Supabase acceptance.
+- [ ] External dependency/security audit and provider-dashboard review.
+- [ ] Execute provider-generated backup restore rehearsal on disposable infrastructure.
+- [ ] Run representative staging load tests and record latency/throughput.
+- [ ] Configure live alerts and complete incident/rollback drill.
+- [ ] Run a small opt-in pilot and triage issues.
 
-A phase is complete only when its code, tests, documentation and acceptance criteria are all satisfied.
+## Cross-phase integration and release gates
+
+- [ ] Reconcile the Phase 3 → Phase 4 branch history. The current Phase 4 branch was created from Phase 2, so simply changing its PR base to Phase 3 creates a diverged/conflicted comparison. Preserve both feature sets in an integration branch and rerun CI before merging.
+- [ ] Revalidate the complete migration chain in timestamp order on a clean disposable database.
+- [ ] Review every PR diff and confirm the final dependency chain before merging.
+- [ ] Verify all required secrets exist in protected environments; never copy secret values into GitHub files or logs.
+- [ ] Only after all acceptance gates pass: make the repository private, protect `main`, merge PRs in order, and approve a staged release.
+
+A phase is release-complete only when implementation, automated tests, documentation and its external acceptance criteria are all satisfied. CI success alone is not production approval.
