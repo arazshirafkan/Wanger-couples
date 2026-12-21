@@ -18,13 +18,14 @@
 - Couple-size and invitation lifecycle constraints in database functions.
 - Authenticated lifecycle RPCs let a user inspect their own invitations, revoke an unused invitation, and leave only their own active couple.
 - Consent changes are append-only in a per-user history table; no-op requests do not create misleading audit events.
+- Join/leave transitions are recorded as per-user relationship events, including later re-joins; data export preserves this history.
 - Data export is a security-invoker RPC and does not expose invitation token hashes.
 - Private profile-photo Storage bucket with owner-only writes and active-partner authenticated reads.
 - Authenticated Storage downloads are used instead of long-lived signed URLs.
 - Account deletion Edge Function requires a valid Supabase JWT and exact allowed Origin; the service-role credential stays server-side.
 - Account deletion removes profile-photo objects, revokes couple sharing/invitations, then deletes the Auth user; DB cascades purge private data and anonymise shared diary authors.
 - Account deletion also removes authentication session, Telegram replay and rate-limit metadata.
-- Service-role-only operational retention function applies bounded cleanup windows.
+- Service-role-only operational retention function applies bounded cleanup windows; a GitHub Actions workflow invokes it daily from `main` once the required repository secrets are configured.
 - Application session registry and a 12-hour session lifetime hook.
 - Server-side bot configuration and non-root bot container.
 
