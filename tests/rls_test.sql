@@ -266,6 +266,14 @@ begin
   perform t.ok((select count(*) from public.telegram_auth_rate_limits where tg_id=1)=0,
     'account deletion removes Telegram rate-limit metadata for that identity');
   perform t.ok((select count(*) from public.diary_entries where id=s and author_id is null)=1, 'shared entry kept, author anonymised');
+  perform t.ok((select count(*) from public.cycle_records where user_id=a)=0,
+    'account deletion removes private cycle records');
+  perform t.ok((select count(*) from public.mood_updates where user_id=a)=0,
+    'account deletion removes the deleted account mood history');
+  perform t.ok((select count(*) from public.events where title='Anniversary' and created_by is null)=1,
+    'shared events remain with the deleted creator anonymised');
+  perform t.ok((select count(*) from public.couple_members where couple_id=ab and user_id=b and left_at is null)=1,
+    'the remaining partner keeps the active couple after account deletion');
   -- Application session lifetime is enforced by the Auth custom access-token hook.
   perform t.as_admin();
   session_event := jsonb_build_object(
