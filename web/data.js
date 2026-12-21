@@ -167,7 +167,7 @@
     return unwrap(await client.rpc("submit_daily_answer",{p_body:text}));
   }
   async function setQuestionPreferences(client,timezone,deliveryTime,enabled){
-    if(!timezone||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(deliveryTime||""))throw new Error("question_preferences_invalid");
+    if(!timezone||!/^([01]\d|2[0-3]):[0-5]\d$/.test(deliveryTime||""))throw new Error("question_preferences_invalid");
     return unwrap(await client.rpc("set_question_preferences",{
       p_timezone:timezone,p_delivery_time:deliveryTime+":00",p_enabled:!!enabled
     }));
