@@ -169,7 +169,7 @@ language sql
 stable
 security definer
 set search_path=''
-as $
+as $$
   select exists(
     select 1 from public.answers mine
     where mine.couple_id=p_couple and mine.day=p_day
@@ -181,7 +181,7 @@ as $
       on m.couple_id=a.couple_id and m.user_id=a.user_id and m.left_at is null
     where a.couple_id=p_couple and a.day=p_day
   )=2
-$;
+$$;
 
 drop policy a_sel on public.answers;
 create policy a_sel on public.answers for select using (
