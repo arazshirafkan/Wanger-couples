@@ -15,7 +15,7 @@ declare a uuid:='a0000000-0000-0000-0000-00000000000a'; b uuid:='a0000000-0000-0
   c uuid:='a0000000-0000-0000-0000-00000000000c'; d uuid:='a0000000-0000-0000-0000-00000000000d'; e uuid:='a0000000-0000-0000-0000-00000000000e';
   f uuid:='a0000000-0000-0000-0000-00000000000f'; g uuid:='a0000000-0000-0000-0000-000000000010'; h uuid:='a0000000-0000-0000-0000-000000000011';
   ab uuid; cd uuid; s uuid:=gen_random_uuid(); p uuid:=gen_random_uuid();
-  session_event jsonb; app_session_id uuid:=gen_random_uuid(); inv uuid; claim_token uuid;
+  session_event jsonb; app_session_id uuid:=gen_random_uuid(); inv uuid; claim_token uuid; old_claim_token uuid;
 begin
   perform t.as_admin();
   insert into auth.users(id,email) select x,x||'@x' from unnest(array[a,b,c,d,e,f,g,h]) x;
@@ -243,6 +243,33 @@ begin
   select lock_token into claim_token from public.notifications_outbox where dedupe_key='k1';
   perform public.complete_notification((select id from public.notifications_outbox where dedupe_key='k1'),claim_token,'failed','test_error');
   perform t.ok((select status from public.notifications_outbox where dedupe_key='k1')='dead', 'dead after max attempts');
+
+  -- Quiet-hour deferral releases the lease without consuming a retry attempt.
+  insert into public.notifications_outbox(user_id,kind,dedupe_key) values(a,'q','defer-k1');
+  perform t.ok((select count(*) from public.claim_notifications(5) where dedupe_key='defer-k1')=1,
+    'deferred notification can be claimed');
+  select lock_token into claim_token from public.notifications_outbox where dedupe_key='defer-k1';
+  perform public.defer_notification((select id from public.notifications_outbox where dedupe_key='defer-k1'),
+    claim_token,now()+interval '1 hour');
+  perform t.ok((select status='pending' and attempts=0 from public.notifications_outbox where dedupe_key='defer-k1'),
+    'quiet-hour deferral preserves retry budget');
+
+  -- An expired lease can be reclaimed, but the previous worker cannot complete it.
+  insert into public.notifications_outbox(user_id,kind,dedupe_key) values(a,'q','stale-k1');
+  perform public.claim_notifications(5);
+  select lock_token into old_claim_token from public.notifications_outbox where dedupe_key='stale-k1';
+  update public.notifications_outbox set locked_at=now()-interval '6 minutes'
+    where dedupe_key='stale-k1';
+  perform public.claim_notifications(5);
+  select lock_token into claim_token from public.notifications_outbox where dedupe_key='stale-k1';
+  perform t.ok(claim_token is distinct from old_claim_token,'expired outbox lease receives a new token');
+  perform t.fails('select public.complete_notification('''||
+    (select id::text from public.notifications_outbox where dedupe_key='stale-k1')||
+    ''','''||old_claim_token||''',''sent'')');
+  perform public.complete_notification(
+    (select id from public.notifications_outbox where dedupe_key='stale-k1'),
+    claim_token,'cancelled'
+  );
 
   -- User-owned quiet-hour and notification-kind preferences are private.
   perform t.as_user(a);
