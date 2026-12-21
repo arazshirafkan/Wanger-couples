@@ -21,6 +21,8 @@ from telegram import (
 )
 from telegram.ext import Application, CommandHandler, ContextTypes
 
+from notifications import NotificationDispatcher
+
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO"),
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
@@ -228,7 +230,19 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         )
 
 
+async def notification_worker_job(context: ContextTypes.DEFAULT_TYPE) -> None:
+    dispatcher = context.application.bot_data.get("notification_dispatcher")
+    if dispatcher is None:
+        return
+    await dispatcher.run_once(context.bot)
+
+
 async def post_init(application: Application) -> None:
+    application.bot_data["notification_dispatcher"] = NotificationDispatcher(supabase, APP_URL)
+    if application.job_queue is None:
+        raise RuntimeError("python-telegram-bot JobQueue extra is required for notification delivery")
+    application.job_queue.run_repeating(notification_worker_job, interval=10, first=5, name="notification-outbox-worker")
+    logger.info("Notification outbox worker scheduled")
     await application.bot.set_my_commands(
         [
             BotCommand("start", "ورود و باز کردن اپ"),
