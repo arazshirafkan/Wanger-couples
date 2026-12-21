@@ -204,6 +204,28 @@ begin
   update public.notifications_outbox set next_attempt_at=now() where dedupe_key='k1';
   perform public.claim_notifications(5); perform public.complete_notification((select id from public.notifications_outbox where dedupe_key='k1'),false,'boom');
   perform t.ok((select status from public.notifications_outbox where dedupe_key='k1')='dead', 'dead after max attempts');
+  -- Operational retention is bounded and does not touch relationship content.
+  perform t.as_admin();
+  insert into public.telegram_auth_nonces(init_data_hash,tg_id,auth_date,created_at)
+    values(repeat('b',64),3,now()-interval '2 days',now()-interval '2 days');
+  insert into public.telegram_auth_rate_limits(tg_id,window_start,request_count)
+    values(3,now()-interval '8 days',1);
+  insert into public.app_auth_sessions(session_id,user_id,started_at)
+    values(gen_random_uuid(),c,now()-interval '31 days');
+  insert into public.notifications_outbox(user_id,kind,dedupe_key,status,sent_at)
+    values(c,'test','old-sent','sent',now()-interval '31 days');
+  insert into public.notifications_outbox(user_id,kind,dedupe_key,status,created_at)
+    values(c,'test','old-dead','dead',now()-interval '91 days');
+  perform public.purge_expired_operational_data();
+  perform t.ok((select count(*) from public.telegram_auth_nonces where tg_id=3)=0,
+    'retention removes old Telegram replay hashes');
+  perform t.ok((select count(*) from public.telegram_auth_rate_limits where tg_id=3)=0,
+    'retention removes old rate-limit counters');
+  perform t.ok((select count(*) from public.app_auth_sessions where user_id=c)=0,
+    'retention removes expired session registry rows');
+  perform t.ok((select count(*) from public.notifications_outbox where dedupe_key in ('old-sent','old-dead'))=0,
+    'retention removes old outbox delivery metadata');
+
   -- Leaving keeps ownership; deleting the account purges private data only.
   -- Both partners' grants must be revoked so consent cannot silently revive after rejoining.
   perform t.as_user(b); perform public.set_consent(ab,'notification_details',true);
@@ -216,8 +238,17 @@ begin
     'partner loses profile photo access after separation');
   perform t.as_user(a); perform t.ok(t.n('select 1 from public.diary_entries where id='''||p||'''')=1, 'leaver keeps own private entry');
   perform t.as_user(b); perform t.ok(t.n('select 1 from public.diary_entries where id='''||s||'''')=1, 'partner keeps shared entry after separation');
-  perform t.as_admin(); delete from auth.users where id=a;
+  perform t.as_admin();
+  insert into public.app_auth_sessions(session_id,user_id) values(gen_random_uuid(),a);
+  insert into public.telegram_auth_rate_limits(tg_id,window_start,request_count) values(1,now(),1);
+  delete from auth.users where id=a;
   perform t.ok((select count(*) from public.diary_entries where id=p)=0, 'account deletion purges private entry');
+  perform t.ok((select count(*) from public.app_auth_sessions where user_id=a)=0,
+    'account deletion removes the user's session registry rows');
+  perform t.ok((select count(*) from public.telegram_auth_nonces where tg_id=1)=0,
+    'account deletion removes Telegram replay metadata for that identity');
+  perform t.ok((select count(*) from public.telegram_auth_rate_limits where tg_id=1)=0,
+    'account deletion removes Telegram rate-limit metadata for that identity');
   perform t.ok((select count(*) from public.diary_entries where id=s and author_id is null)=1, 'shared entry kept, author anonymised');
   -- Application session lifetime is enforced by the Auth custom access-token hook.
   perform t.as_admin();
