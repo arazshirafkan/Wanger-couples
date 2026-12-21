@@ -52,7 +52,7 @@ Some of these categories can be highly sensitive. Do not populate production wit
 - Sent notification outbox rows: purge after 30 days.
 - Failed/dead outbox rows: purge after 90 days.
 - Consent history remains for the lifetime of the account and is deleted with that account.
-- `purge_expired_operational_data()` is service-role-only. A trusted daily scheduler must invoke it; no scheduler is configured by the repository migration itself.
+- `purge_expired_operational_data()` is service-role-only. `.github/workflows/retention.yml` invokes it daily at 03:17 UTC after the workflow is merged to the default branch; it requires `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` GitHub Actions secrets.
 - Provider-managed database backups and platform logs are outside the SQL deletion transaction. Deleted records may remain in encrypted backups until the provider's configured backup-retention period expires. Set and document the actual retention window in the deployed Supabase project before launch.
 - Platform/hosting logs must not contain diary text, cycle data, auth tokens or full request bodies. Configure log retention in each provider; this cannot be enforced by this SQL migration.
 
