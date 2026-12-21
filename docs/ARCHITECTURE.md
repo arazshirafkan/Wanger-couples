@@ -51,6 +51,16 @@ This document describes the implementation through `phase-2-privacy-lifecycle`. 
 - `delete-account` requires a Supabase JWT, exact allowed Origin and an explicit `DELETE` confirmation. It removes profile photo objects, invokes the service-only preparation RPC to end the relationship, and deletes the Auth user. Database cascades remove private records and anonymise shared diary authors.
 - `purge_expired_operational_data()` applies bounded retention to Telegram replay hashes (24h), rate-limit counters (7d), sessions (30d), and notification outbox records (30d sent / 90d failed or dead). `.github/workflows/retention.yml` invokes it daily from `main` once the required GitHub Actions secrets are configured.
 
+## Phase 4 daily questions
+
+- `question_categories` and `daily_questions` provide a seeded bilingual question bank. The initial bank contains 30 original prompts across five categories.
+- Each couple has one IANA timezone, local reminder time and enable/disable preference. New couples inherit the creator's valid profile timezone; existing couples are backfilled from their earliest active member.
+- `ensure_daily_question` creates one stable question-log entry per couple-local calendar day. The question is shared by the couple, not independently randomized per partner.
+- `submit_daily_answer` accepts one non-empty answer per authenticated member/day. The database primary key prevents duplicates and the RPC rejects repeat submissions.
+- `get_daily_question` returns the caller's answer immediately but does not return the partner's answer until both current active members have answered. Existing RLS on `answers` independently keeps the first answer hidden.
+- `enqueue_due_daily_questions` inserts one deduplicated outbox row per active partner after the configured local reminder time. The GitHub Actions workflow invokes it every 15 minutes using server-side repository secrets.
+- The scheduler only enqueues reminders. Phase 5 will implement the outbox worker, Telegram delivery, retries and quiet-hour preferences.
+
 ## Current limitations
 
 - A real Telegram-to-Supabase browser sign-in and two-account acceptance run still requires a disposable Supabase project, deployed Edge Function/Auth hook configuration and disposable Telegram accounts.
