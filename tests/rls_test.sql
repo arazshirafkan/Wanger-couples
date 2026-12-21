@@ -225,10 +225,6 @@ begin
   perform t.as_admin();
   perform t.ok(public.ensure_daily_question(ab,'2026-01-01 07:30:00+00'::timestamptz)='2025-12-31'::date,
     'same couple/day resolves to one stable local question');
-  perform t.ok(public.enqueue_due_daily_questions('2030-01-01 10:00:00+00'::timestamptz)=2,
-    'scheduler queues one deduplicated reminder per active partner after local delivery time');
-  perform t.ok(public.enqueue_due_daily_questions('2030-01-01 10:15:00+00'::timestamptz)=0,
-    'scheduler does not enqueue duplicate daily reminders');
   -- Outbox: dedupe, retry/backoff, dead letter
   perform t.as_admin(); insert into public.notifications_outbox(user_id,kind,dedupe_key,max_attempts) values(a,'q','k1',2);
   perform t.fails('insert into public.notifications_outbox(user_id,kind,dedupe_key) values('''||a||''',''q'',''k1'')');
@@ -238,6 +234,12 @@ begin
   update public.notifications_outbox set next_attempt_at=now() where dedupe_key='k1';
   perform public.claim_notifications(5); perform public.complete_notification((select id from public.notifications_outbox where dedupe_key='k1'),false,'boom');
   perform t.ok((select status from public.notifications_outbox where dedupe_key='k1')='dead', 'dead after max attempts');
+  -- Scheduler is tested after the generic outbox claim assertions above.
+  perform t.as_admin();
+  perform t.ok(public.enqueue_due_daily_questions('2030-01-01 10:00:00+00'::timestamptz)=2,
+    'scheduler queues one deduplicated reminder per active partner after local delivery time');
+  perform t.ok(public.enqueue_due_daily_questions('2030-01-01 10:15:00+00'::timestamptz)=0,
+    'scheduler does not enqueue duplicate daily reminders');
   -- Operational retention is bounded and does not touch relationship content.
   perform t.as_admin();
   insert into public.telegram_auth_nonces(init_data_hash,tg_id,auth_date,created_at)
