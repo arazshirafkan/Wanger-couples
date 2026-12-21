@@ -24,6 +24,9 @@ Some of these categories can be highly sensitive. Do not populate production wit
 - Users own their private records.
 - Shared records are visible only under the relevant membership and visibility rules.
 - Sensitive partner views require explicit, revocable consent.
+- New diary entries are private unless the user explicitly selects shared visibility.
+- Mood and estimated cycle-phase sharing are opt-in and revocable; raw cycle dates remain owner-only.
+- Couple events are shared with active members of that couple.
 - Consent must be checked at read time, not only when data is written.
 - Leaving a couple revokes active sharing consents and unused invitations.
 - Account deletion must remove private data and appropriately anonymize shared records according to the implemented database policy.
