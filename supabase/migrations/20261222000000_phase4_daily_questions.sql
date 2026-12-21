@@ -161,6 +161,41 @@ as $$
   )
 $$;
 
+-- Tighten the legacy answer visibility helper for couples that separate and later
+-- invite a different partner: only both CURRENT active members completing is enough.
+create or replace function public.has_answer_for_day(p_couple uuid,p_day date)
+returns boolean
+language sql
+stable
+security definer
+set search_path=''
+as $
+  select exists(
+    select 1 from public.answers mine
+    where mine.couple_id=p_couple and mine.day=p_day
+      and mine.user_id=(select auth.uid())
+  )
+  and (
+    select count(*) from public.answers a
+    join public.couple_members m
+      on m.couple_id=a.couple_id and m.user_id=a.user_id and m.left_at is null
+    where a.couple_id=p_couple and a.day=p_day
+  )=2
+$;
+
+drop policy a_sel on public.answers;
+create policy a_sel on public.answers for select using (
+  user_id=(select auth.uid())
+  or (
+    public.is_active_member(couple_id)
+    and public.has_answer_for_day(couple_id,day)
+    and exists(select 1 from public.couple_members active_member
+      where active_member.couple_id=answers.couple_id
+        and active_member.user_id=answers.user_id
+        and active_member.left_at is null)
+  )
+);
+
 -- The question day is a date in the couple's explicitly configured IANA timezone.
 create or replace function public.ensure_daily_question(p_couple uuid,p_now timestamptz default now())
 returns date
