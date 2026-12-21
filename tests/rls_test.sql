@@ -64,6 +64,44 @@ begin
     'select public.set_relationship_start_date(%L, %L)',
     ab, current_date + 1
   ));
+  -- Phase 3 preferences are validated and saved atomically in the user's timezone.
+  perform public.update_my_preferences('Europe/Paris','fa',current_date-365);
+  perform t.as_admin();
+  perform t.ok((select tz='Europe/Paris' and locale='fa' from public.profiles where id=a),
+    'profile locale and valid IANA timezone are persisted');
+  perform t.ok((select relationship_start_date=current_date-365 from public.couples where id=ab),
+    'relationship date is updated with profile preferences');
+  perform t.as_user(a);
+  perform t.fails($q$select public.update_my_preferences('Mars/Olympus','fa',null)$q$);
+  perform t.fails($q$select public.update_my_preferences('UTC','fr',null)$q$);
+  perform t.fails(format(
+    'select public.update_my_preferences(%L,%L,%L)',
+    'UTC','en',current_date+1
+  ));
+  perform t.ok((select my_count=0 and partner_count=0 and not sent_today
+    from public.get_miss_you_counts()),
+    'miss-you counter starts empty for both active members');
+  perform public.send_miss_you();
+  perform public.send_miss_you();
+  perform t.ok((select my_count=1 and partner_count=0 and sent_today
+    from public.get_miss_you_counts()),
+    'miss-you signal is limited to one per member-local day');
+  perform t.as_user(b);
+  perform t.ok((select my_count=0 and partner_count=1 and not sent_today
+    from public.get_miss_you_counts()),
+    'partner sees only aggregate miss-you counts and own daily state');
+  perform public.send_miss_you();
+  perform t.ok((select my_count=1 and partner_count=1 and sent_today
+    from public.get_miss_you_counts()),
+    'both active partners can send independent daily signals');
+  perform t.as_user(e);
+  perform t.fails('select public.send_miss_you()');
+  perform t.as_user(a);
+  insert into public.events(couple_id,created_by,title,event_date,event_type)
+    values(ab,a,'Birthday',current_date+30,'birthday');
+  perform t.ok((select count(*)=1 from public.events
+    where couple_id=ab and event_type='birthday'),
+    'birthday and anniversary event types are stored on shared couple events');
   perform t.as_user(e);
   perform t.ok(
     (select count(*) from public.get_couple_context())=0,
