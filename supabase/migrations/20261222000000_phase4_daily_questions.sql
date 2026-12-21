@@ -99,7 +99,7 @@ grant select on public.question_categories,public.daily_questions to authenticat
 
 -- New couples inherit the creator's profile timezone instead of silently defaulting to UTC.
 create or replace function public.create_couple(p_user uuid) returns uuid
-language plpgsql security definer set search_path='' as $
+language plpgsql security definer set search_path='' as $$
 declare c uuid; tz text;
 begin
   if exists(select 1 from public.couple_members where user_id=p_user and left_at is null) then
@@ -113,7 +113,7 @@ begin
   insert into public.couple_members(couple_id,user_id) values(c,p_user);
   return c;
 end
-$;
+$$;
 
 -- Include the prompt/category with each caller-owned daily answer in data exports.
 create or replace function public.export_my_data()
@@ -122,7 +122,7 @@ language sql
 stable
 security invoker
 set search_path=''
-as $
+as $$
   select jsonb_build_object(
     'schema_version',3,
     'exported_at',now(),
@@ -159,7 +159,7 @@ as $
       join public.question_categories cat on cat.id=q.category_id
       where a.user_id=(select auth.uid()))
   )
-$;
+$$;
 
 -- The question day is a date in the couple's explicitly configured IANA timezone.
 create or replace function public.ensure_daily_question(p_couple uuid,p_now timestamptz default now())
