@@ -233,7 +233,7 @@ function sheet(html,onSave,saveLabel){
   if(onSave)s.querySelector("#sv").onclick=async()=>{
     const saveButton=s.querySelector("#sv");saveButton.disabled=true;saveButton.textContent="Saving…";
     try{if(await onSave(s)!==false)close();else{saveButton.disabled=false;saveButton.textContent=saveLabel||"Save"}}
-    catch(error){saveButton.disabled=false;saveButton.textContent=saveLabel||"Save";throw error}
+    catch(error){saveButton.disabled=false;saveButton.textContent=saveLabel||"Save";toast("Could not complete this action. Please retry.");return false}
   };
   return s;
 }
@@ -424,8 +424,7 @@ function profileSheet(){
     const file=event.target.files?.[0];if(!file)return;
     try{
       await WangerData.uploadProfilePhoto(sb,me,file,m.photoPath);
-      await load();render();
-      s.querySelector("#photoPreview").innerHTML=av(me,72);
+      await load();render();s.remove();profileSheet();
       toast("Profile photo updated.");
     }catch(error){toast(error.message==="photo_too_large"?"Photo must be 5 MB or smaller.":error.message==="photo_type_invalid"?"Use JPEG, PNG or WebP.":"Photo upload failed.");}
     event.target.value="";
@@ -434,8 +433,9 @@ function profileSheet(){
   if(remove)remove.onclick=async()=>{
     remove.disabled=true;
     try{
-      await WangerData.removeProfilePhoto(sb,me,m.photoPath);
-      await load();render();s.remove();profileSheet();toast("Profile photo removed.");
+      const result=await WangerData.removeProfilePhoto(sb,me,m.photoPath);
+      await load();render();s.remove();profileSheet();
+      toast(result.cleanupWarning?"Profile photo removed; storage cleanup needs review.":"Profile photo removed.");
     }catch(error){remove.disabled=false;toast("Could not remove the profile photo.");}
   };
 }
