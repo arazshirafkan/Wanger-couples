@@ -13,12 +13,13 @@ grant execute on all functions in schema t to anon, authenticated, service_role;
 do $$
 declare a uuid:='a0000000-0000-0000-0000-00000000000a'; b uuid:='a0000000-0000-0000-0000-00000000000b';
   c uuid:='a0000000-0000-0000-0000-00000000000c'; d uuid:='a0000000-0000-0000-0000-00000000000d'; e uuid:='a0000000-0000-0000-0000-00000000000e';
+  f uuid:='a0000000-0000-0000-0000-00000000000f'; g uuid:='a0000000-0000-0000-0000-000000000010'; h uuid:='a0000000-0000-0000-0000-000000000011';
   ab uuid; cd uuid; s uuid:=gen_random_uuid(); p uuid:=gen_random_uuid();
   session_event jsonb; app_session_id uuid:=gen_random_uuid(); inv uuid;
 begin
   perform t.as_admin();
-  insert into auth.users(id,email) select x,x||'@x' from unnest(array[a,b,c,d,e]) x;
-  insert into public.profiles(id,tg_id,display_name) values(a,1,'A'),(b,2,'B'),(c,3,'C'),(d,4,'D'),(e,5,'E');
+  insert into auth.users(id,email) select x,x||'@x' from unnest(array[a,b,c,d,e,f,g,h]) x;
+  insert into public.profiles(id,tg_id,display_name) values(a,1,'A'),(b,2,'B'),(c,3,'C'),(d,4,'D'),(e,5,'E'),(f,6,'F'),(g,7,'G'),(h,8,'H');
   -- Telegram auth replay protection and persistent per-user rate limit.
   insert into public.telegram_auth_nonces(init_data_hash,tg_id,auth_date)
     values(repeat('a',64),1,now());
@@ -236,14 +237,39 @@ begin
   perform t.ok(t.n('select 1 from public.mood_updates')=0, 'mood hidden without consent');
   perform t.as_user(a); perform public.set_consent(ab,'mood',true);
   perform t.as_user(b); perform t.ok(t.n('select 1 from public.mood_updates')=1, 'mood visible with consent');
-  -- Daily answers: private until both answered, one answer only, members only
-  perform t.as_admin(); insert into public.question_log(couple_id,day,question_id) values(ab,current_date,1);
-  perform t.as_user(a); insert into public.answers(couple_id,day,user_id,body) values(ab,current_date,a,'mine');
-  perform t.fails('insert into public.answers(couple_id,day,user_id,body) values('''||ab||''',current_date,'''||a||''',''again'')');
-  perform t.as_user(b); perform t.ok(t.n('select 1 from public.answers')=0, 'answer hidden until partner answers');
-  insert into public.answers(couple_id,day,user_id,body) values(ab,current_date,b,'theirs');
-  perform t.ok(t.n('select 1 from public.answers')=2, 'both answers visible after both answered');
-  perform t.as_user(e); perform t.fails('insert into public.answers(couple_id,day,user_id,body) values('''||ab||''',current_date,'''||e||''',''x'')');
+  -- Phase 4: question bank, timezone-aware day, private-first answers and completion.
+  perform t.as_admin();
+  perform t.ok((select count(*) from public.question_categories)>=5, 'daily question categories are seeded');
+  perform t.ok((select count(*) from public.daily_questions)>=30, 'bilingual daily question bank is seeded');
+  update public.couples set question_timezone='America/Los_Angeles' where id=ab;
+  perform t.ok(public.ensure_daily_question(ab,'2026-01-01 07:30:00+00'::timestamptz)='2025-12-31'::date,
+    'daily question day follows the couple IANA timezone across UTC midnight');
+  update public.couples set question_timezone='UTC',question_delivery_time=time '09:30',questions_enabled=true where id=ab;
+  update public.couples set questions_enabled=false where id=cd;
+  perform t.as_user(a);
+  perform public.set_question_preferences('UTC',time '09:30',true);
+  perform t.ok(public.get_daily_question()->>'timezone'='UTC', 'member can configure shared question timezone');
+  perform t.ok((public.get_daily_question()->'question'->>'id') is not null, 'daily question RPC returns today''s prompt');
+  perform t.ok((public.get_daily_question()->>'answered_by_me')='false', 'daily question begins unanswered');
+  perform public.submit_daily_answer('mine');
+  perform t.ok((public.get_daily_question()->>'answered_by_me')='true', 'answer submission marks only the caller complete');
+  perform t.ok(public.get_daily_question()->>'partner_answer' is null, 'first answer is not returned before partner responds');
+  perform t.fails('select public.submit_daily_answer(''again'')');
+  perform t.as_user(b);
+  perform t.ok(t.n('select 1 from public.answers')=0, 'partner answer remains hidden while only one person answered');
+  perform t.ok((public.get_daily_question()->>'answered_by_partner')='false', 'partner completion is not disclosed prematurely');
+  perform public.submit_daily_answer('theirs');
+  perform t.ok(t.n('select 1 from public.answers')=2, 'both answers become visible after both answered');
+  perform t.ok(public.get_daily_question()->'partner_answer'->>'body'='mine', 'second answer reveals the first partner answer');
+  perform t.ok(public.get_daily_question()->>'completed'='true', 'daily question completes after both answers');
+  perform t.ok(jsonb_array_length(public.export_my_data()->'daily_answers')=1,
+    'data export includes the caller daily answer with its question prompt');
+  perform t.ok(public.export_my_data()->'daily_answers'->0->>'answer'='theirs',
+    'daily answer export contains only the caller response');
+  perform t.as_user(e); perform t.fails('select public.submit_daily_answer(''outsider'')');
+  perform t.as_admin();
+  perform t.ok(public.ensure_daily_question(ab,'2026-01-01 07:30:00+00'::timestamptz)='2026-01-01'::date,
+    'changing the shared timezone recalculates the couple-local day');
   -- Outbox: dedupe, retry/backoff, dead letter
   perform t.as_admin(); insert into public.notifications_outbox(user_id,kind,dedupe_key,max_attempts) values(a,'q','k1',2);
   perform t.fails('insert into public.notifications_outbox(user_id,kind,dedupe_key) values('''||a||''',''q'',''k1'')');
@@ -253,6 +279,12 @@ begin
   update public.notifications_outbox set next_attempt_at=now() where dedupe_key='k1';
   perform public.claim_notifications(5); perform public.complete_notification((select id from public.notifications_outbox where dedupe_key='k1'),false,'boom');
   perform t.ok((select status from public.notifications_outbox where dedupe_key='k1')='dead', 'dead after max attempts');
+  -- Scheduler is tested after the generic outbox claim assertions above.
+  perform t.as_admin();
+  perform t.ok(public.enqueue_due_daily_questions('2030-01-01 10:00:00+00'::timestamptz)=2,
+    'scheduler queues one deduplicated reminder per active partner after local delivery time');
+  perform t.ok(public.enqueue_due_daily_questions('2030-01-01 10:15:00+00'::timestamptz)=0,
+    'scheduler does not enqueue duplicate daily reminders');
   -- Operational retention is bounded and does not touch relationship content.
   perform t.as_admin();
   insert into public.telegram_auth_nonces(init_data_hash,tg_id,auth_date,created_at)
@@ -356,5 +388,30 @@ begin
   session_event := jsonb_set(session_event, '{claims,session_id}', to_jsonb(app_session_id::text));
   session_event := jsonb_set(session_event, '{user_id}', to_jsonb(b::text));
   perform t.fails(format('select public.app_session_token_hook(%L::jsonb)', session_event::text));
+  -- A former partner's old answer must never leak to a newly invited partner.
+  perform t.as_admin();
+  perform public.create_couple(f);
+  perform public.create_invitation(f,'h7');
+  perform public.join_couple(g,'h7');
+  insert into public.question_log(couple_id,day,question_id)
+    values((select couple_id from public.couple_members where user_id=f and left_at is null),current_date,1);
+  insert into public.answers(couple_id,day,user_id,body)
+    values((select couple_id from public.couple_members where user_id=f and left_at is null),current_date,g,'former partner answer');
+  perform public.leave_couple(g);
+  perform public.create_invitation(f,'h8');
+  perform public.join_couple(h,'h8');
+  perform t.as_user(f);
+  perform public.submit_daily_answer('current partner one');
+  perform t.ok(t.n('select 1 from public.answers')=1,
+    'current member sees only their own answer while the new partner has not answered');
+  perform t.as_user(h);
+  perform t.ok(t.n('select 1 from public.answers')=0,
+    'new partner cannot see a former partner answer or the first current answer');
+  perform public.submit_daily_answer('current partner two');
+  perform t.ok(t.n('select 1 from public.answers')=2,
+    'both current members see only their two answers after completion');
+  perform t.ok(t.n('select 1 from public.answers where body=''former partner answer''')=0,
+    'former partner answer stays hidden after current couple completion');
+  perform t.as_admin();
   raise notice 'ALL TESTS PASSED';
 end $$;
