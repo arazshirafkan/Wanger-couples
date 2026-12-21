@@ -20,7 +20,7 @@ A couples companion app built around a Telegram Bot, Telegram Mini App, and Supa
 - Telegram bot commands for opening the Mini App and creating/accepting couple invitations are implemented.
 - Telegram WebApp authentication verification, replay protection and database-backed rate limiting are implemented in the integration branch.
 - Core database tables, RLS policies, consent-aware views, couple/invitation RPCs and notification outbox foundations are present.
-- The Mini App feature persistence is intentionally disabled pending per-feature RLS-safe integration. Current UI writes are session-only.
+- Phase 1 Mini App persistence is implemented on the `phase-1-persistence` branch: profile, mood, diary, events, cycle and relationship-date data use the authenticated Supabase session and RLS. It is not yet merged or deployed.
 - Daily questions, notification delivery workers and production operations are not complete.
 - Automated CI covers Python/inline-JavaScript syntax, PostgreSQL migrations and RLS/domain SQL tests, plus Deno type-check/HMAC test vectors. It does not yet cover real Telegram/Supabase/browser E2E behavior.
 
@@ -42,7 +42,7 @@ The bot is a thin trusted adapter. It does not read or write legacy tables such 
 - `/start` opens the Mini App. The Telegram identity is verified by the `tg-auth` Edge Function when the Mini App opens.
 - `/invite` requires the user to have opened the Mini App at least once. It creates a couple if needed and issues a random, one-use invitation. Only a SHA-256 hash of the invitation token is stored in PostgreSQL.
 - `/start <invite-token>` accepts an invitation after the recipient has authenticated in the Mini App. The database RPC validates expiry, revocation, single use and membership limits.
-- Daily questions, diary, mood, cycle and reminders are not yet fully implemented in the current adapter revision. Rebuild them against the new schema and consent rules, not by copying legacy behavior.
+- The bot adapter currently handles authentication entry and invitation flows. Diary, mood, events and cycle persistence are being integrated in the Mini App through the new schema and consent rules; daily questions and reminders remain later phases.
 
 ## Bot environment
 

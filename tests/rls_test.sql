@@ -38,6 +38,32 @@ begin
   perform t.fails('select public.join_couple('''||d||''',''h4'')');                          -- revoked by newer invite
   perform public.join_couple(d,'h5');
   perform t.fails('select public.create_couple('''||a||''')');                               -- one active couple per user
+  -- Phase 1 couple context and relationship date are scoped to active members.
+  perform t.as_user(a);
+  perform t.ok(
+    (select count(*) from public.get_couple_context() where couple_id=ab and partner_id=b)=1,
+    'couple context exposes only the active partner identity and couple'
+  );
+  perform public.set_relationship_start_date(ab, current_date - 365);
+  perform t.as_admin();
+  perform t.ok(
+    (select relationship_start_date from public.couples where id=ab)=current_date - 365,
+    'active member can set the relationship start date'
+  );
+  perform t.as_user(a);
+  perform t.fails(format(
+    'select public.set_relationship_start_date(%L, %L)',
+    cd, current_date
+  ));
+  perform t.fails(format(
+    'select public.set_relationship_start_date(%L, %L)',
+    ab, current_date + 1
+  ));
+  perform t.as_user(e);
+  perform t.ok(
+    (select count(*) from public.get_couple_context())=0,
+    'non-member receives no couple context'
+  );
   -- Diary privacy and anti-impersonation
   perform t.as_user(a);
   insert into public.diary_entries(id,couple_id,author_id,visibility,title,body) values(s,ab,a,'shared','t','b'),(p,ab,a,'private','t','b');
@@ -50,9 +76,28 @@ begin
   perform t.as_user(c); perform t.ok(t.n('select 1 from public.diary_entries')=0, 'other couple sees nothing');
   perform t.as_user(e); perform t.ok(t.n('select 1 from public.diary_entries')=0, 'outsider sees nothing');
   perform t.fails('insert into public.diary_entries(couple_id,author_id,title,body) values('''||ab||''','''||e||''',''x'',''y'')');
+  -- Profile writes are self-only and do not expose private profile columns to a partner.
+  perform t.as_user(a);
+  update public.profiles set nickname='A nickname' where id=a;
+  perform t.as_user(b);
+  perform t.ok(t.n('select 1 from public.profiles where id='''||a||'''')=0, 'partner cannot read private profile row');
+  perform t.ok(t.rows('update public.profiles set nickname=''stolen'' where id='''||a||'''')=0, 'partner cannot update another profile');
+  perform t.ok(t.n('select 1 from public.events')=0, 'empty event list before insert');
+  perform t.as_user(a);
+  insert into public.events(couple_id,created_by,title,event_date) values(ab,a,'Anniversary',current_date+30);
+  perform t.as_user(b);
+  perform t.ok(t.n('select 1 from public.events where title=''Anniversary''')=1, 'active partner can read couple event');
+  perform t.ok(t.rows('update public.events set title=''tampered'' where title=''Anniversary''')=0, 'partner cannot edit another member event');
+  perform t.as_user(c);
+  perform t.ok(t.n('select 1 from public.events')=0, 'different couple cannot read events');
+  perform t.fails('insert into public.events(couple_id,created_by,title,event_date) values('''||ab||''','''||c||''',''bad'',current_date)');
   perform t.as_anon(); perform t.fails('select * from public.profiles'); perform t.fails('select * from public.diary_entries');
   -- Cycle: raw data owner-only; partner view needs consent; revocable
   perform t.as_user(a); insert into public.cycle_records(user_id,period_start,cycle_length) values(a,current_date-3,30);
+  perform t.fails(format(
+    'insert into public.cycle_records(user_id,period_start,cycle_length) values(%L,%L,28)',
+    a, current_date + 1
+  ));
   perform t.as_user(b);
   perform t.ok(t.n('select 1 from public.cycle_records')=0, 'partner cannot read raw cycle data');
   perform t.ok(t.n('select * from public.partner_cycle_view('''||ab||''')')=0, 'no cycle view without consent (default off)');

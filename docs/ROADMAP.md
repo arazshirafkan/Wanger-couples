@@ -15,18 +15,23 @@ This roadmap separates implemented foundations from product capabilities that re
 
 ## Phase 1 — Safe frontend/backend integration
 
-- [ ] Implement RLS-safe profile reads and updates.
-- [ ] Persist mood updates.
-- [ ] Persist diary entries and visibility settings.
-- [ ] Persist events.
-- [ ] Persist cycle records and consent-gated partner views.
-- [ ] Add loading, error, retry and offline states.
-- [ ] Verify data survives sign-out/re-authentication.
-- [ ] Add two-user browser acceptance tests.
+- [x] Implement RLS-safe profile reads and updates.
+- [x] Persist mood updates, with explicit opt-in consent for partner visibility.
+- [x] Persist diary entries with shared/private visibility.
+- [x] Persist couple events.
+- [x] Persist owner-only cycle records and consent-gated estimated partner views.
+- [x] Persist the relationship start date through a membership-checked RPC.
+- [x] Add loading, error, retry and offline states; do not silently fall back to local-only writes.
+- [x] Add deterministic frontend data-mapping tests.
+- [x] Expand PostgreSQL tests for profile, event, diary, mood, cycle and membership boundaries.
+- [ ] Verify data survives a real Telegram sign-out/re-authentication cycle against a disposable Supabase project.
+- [ ] Run browser acceptance with two real disposable Telegram test accounts.
+
+Phase 1 code and database tests are implemented on `phase-1-persistence`. The two final checks require a configured disposable Supabase environment and Telegram test accounts; CI's synthetic two-user PostgreSQL tests are not a substitute for that external integration test.
 
 ## Phase 2 — Privacy and relationship lifecycle
 
-- [ ] Consent-management UI.
+- [ ] Dedicated consent-management UI and consent history.
 - [ ] Invitation management and revocation UI.
 - [ ] Leave-couple flow.
 - [ ] Account deletion and data export flows.
