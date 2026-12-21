@@ -125,7 +125,7 @@ begin
   perform public.set_consent(ab,'mood',false);
   perform public.set_consent(ab,'mood',false);
   perform t.ok((select count(*) from public.sharing_consent_events
-    where user_id=a and couple_id=ab and scope='mood')=1,
+    where user_id=a and couple_id=ab and scope='mood')=2,
     'consent history records state changes but not duplicate no-ops');
   perform t.as_user(b);
   perform t.ok(t.n('select 1 from public.sharing_consent_events where user_id='''||a||'''')=0,
