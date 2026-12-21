@@ -76,6 +76,7 @@ async function put(n,id,data){
     toast(error.message==="couple_required"?"Join your partner first with /invite in the bot.":
       error.message==="offline"?"You are offline. Reconnect before saving.":
       error.message==="cycle_length_invalid"?"Cycle length must be between 15 and 60 days.":
+      error.message==="cycle_start_invalid"?"The cycle start date cannot be in the future.":
       "Could not save. Check your connection and retry.");
     return false;
   }
