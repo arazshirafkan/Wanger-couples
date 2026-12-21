@@ -208,7 +208,7 @@ begin
   perform t.as_user(a);
   perform public.set_question_preferences('UTC',time '09:30',true);
   perform t.ok(public.get_daily_question()->>'timezone'='UTC', 'member can configure shared question timezone');
-  perform t.ok((public.get_daily_question()->'question'->>'id') is not null, 'daily question RPC returns today's prompt');
+  perform t.ok((public.get_daily_question()->'question'->>'id') is not null, 'daily question RPC returns today''s prompt');
   perform t.ok((public.get_daily_question()->>'answered_by_me')='false', 'daily question begins unanswered');
   perform public.submit_daily_answer('mine');
   perform t.ok((public.get_daily_question()->>'answered_by_me')='true', 'answer submission marks only the caller complete');
