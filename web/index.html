@@ -48,7 +48,7 @@ const CATS=["Date Night","Travel","Milestone","Random","Gift","Fight/Make up"];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let sb=null,me=null,coupleId=null,partnerId=null,tab="home",evTab="up",syncError="",isLoading=true;const TG=window.Telegram&&Telegram.WebApp;
 const S={status:[],cycle:[],miss:[],events:[],diary:[],meta:[],consents:[],
-  consentHistory:[],lifecycle:null,partnerCycle:null};
+  consentHistory:[],lifecycle:null,partnerCycle:null,dailyQuestion:null};
 const today=()=>new Date().toISOString().slice(0,10);
 const $=s=>document.querySelector(s);
 function toast(t){const e=document.createElement("div");e.className="toast";e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),2200)}
@@ -96,7 +96,7 @@ async function load(){
   S.status=state.status;S.cycle=state.cycle?[state.cycle]:[];
   S.events=state.events;S.diary=state.diary;S.consents=state.consents;
   S.consentHistory=state.consentHistory||[];S.lifecycle=state.lifecycle||null;
-  S.partnerCycle=state.partnerCycle;
+  S.partnerCycle=state.partnerCycle;S.dailyQuestion=state.dailyQuestion||null;
   S.meta=[state.profile];
   if(state.partnerProfile)S.meta.push(state.partnerProfile);
   if(state.coupleId)S.meta.push({id:"couple",since:state.relationshipStartDate});
@@ -298,24 +298,69 @@ function diary(){
   return '<input id="q" placeholder="Search memories…" value="'+esc(window._q||"")+'"><div><span class="chip'+(!cf?" on":"")+'" data-c="">All</span>'+CATS.map(c=>'<span class="chip'+(cf===c?" on":"")+'" data-c="'+c+'">'+c+'</span>').join("")+'</div>'+
   (l.length?l.map(d=>'<div class="card"><div class="row sp"><b>'+esc(d.title)+'</b><span style="font-size:24px">'+esc(d.mood||"")+'</span></div><div class="mute">'+esc(d.cat||"")+' · '+(d.visibility==="private"?"Private · ":"Shared · ")+esc(pname(d.uid===me?null:d.uid).replace("Partner",d.uid===me?"You":"Partner"))+' · '+new Date(d.ts).toLocaleDateString()+'</div><div style="margin-top:8px;white-space:pre-wrap">'+esc(d.text)+'</div></div>').join(""):'<div class="empty">No diaries yet.<br>Add one to start sharing!</div>');
 }
+function questions(){
+  if(!coupleId)return '<div class="card"><h2>Daily questions 💬</h2><p class="mute">Connect with your partner to start answering one question together each day.</p></div>';
+  const d=S.dailyQuestion||{},q=d.question||{};
+  if(d.waiting_for_partner)return '<div class="card"><h2>Daily questions 💬</h2><p class="mute">Your partner needs to join before daily questions can begin.</p></div>';
+  if(!q.id)return '<div class="card"><h2>Daily questions 💬</h2><p class="mute">Today’s question is not available yet. Refresh and try again.</p></div>';
+  const locale=(S.meta.find(x=>x.id==="u"+me)||{}).locale||"en";
+  const fa=locale==="fa",prompt=fa?q.prompt_fa:q.prompt_en;
+  const category=fa?q.category_fa:q.category_en;
+  const mine=d.my_answer&&d.my_answer.body?d.my_answer.body:"";
+  const partner=d.partner_answer&&d.partner_answer.body?d.partner_answer.body:"";
+  const date=d.local_day||"";
+  let html='<div class="row sp"><h1>'+ (fa?'پرسش روزانه 💬':'Daily question 💬')+'</h1><button class="chip" id="questionSettings">⚙️</button></div>';
+  html+='<div class="card pink"><div class="row sp"><span class="chip">'+esc(category||"Daily")+'</span><span class="mute">'+esc(date)+'</span></div><h2 style="line-height:1.5;margin:14px 0">'+esc(prompt)+'</h2><div class="mute">'+(fa?'زمان‌بندی بر اساس':'Scheduled in')+' '+esc(d.timezone||"UTC")+' · '+esc(String(d.delivery_time||"09:00").slice(0,5))+'</div></div>';
+  if(d.completed){
+    html+='<div class="card"><b>'+(fa?'هر دو پاسخ ثبت شد 💞':'Both answers are in 💞')+'</b><div class="mute">'+(fa?'پاسخ‌ها حالا برای هر دوی شما قابل مشاهده‌اند.':'You can now see each other’s answers.')+'</div></div>';
+    html+='<div class="card"><b>'+(fa?'پاسخ تو':'Your answer')+'</b><p style="white-space:pre-wrap">'+esc(mine)+'</p></div>';
+    html+='<div class="card"><b>'+(fa?'پاسخ شریک‌ات':'Your partner’s answer')+'</b><p style="white-space:pre-wrap">'+esc(partner)+'</p></div>';
+  }else if(d.answered_by_me){
+    html+='<div class="card"><b>'+(fa?'پاسخت ثبت شد. منتظر پاسخ شریک‌ات بمان.':'Your answer is saved. Waiting for your partner.')+'</b><div class="mute">'+(fa?'تا وقتی هر دو پاسخ نداده‌اید، هیچ‌کدام پاسخ دیگری را نمی‌بینید.':'Neither answer is revealed until both of you have answered.')+'</div><p style="white-space:pre-wrap">'+esc(mine)+'</p></div>';
+  }else{
+    html+='<div class="card"><label for="dailyAnswer"><b>'+(fa?'پاسخ تو':'Your answer')+'</b></label><textarea id="dailyAnswer" maxlength="2000" rows="5" placeholder="'+(fa?'با خیال راحت و صادقانه بنویس…':'Write honestly, in your own words…')+'"></textarea><div class="mute">'+(fa?'پاسخ تو تا زمان ثبت پاسخ شریک‌ات خصوصی می‌ماند.':'Your answer stays private until your partner submits theirs.')+'</div><button class="btn" id="submitDailyAnswer" style="margin-top:12px">'+(fa?'ثبت پاسخ':'Submit answer')+'</button></div>';
+  }
+  html+='<div class="card"><div class="mute">'+(fa?'هر نفر فقط یک پاسخ برای پرسش هر روز ثبت می‌کند.':'Each partner can submit one answer per question per day.')+'</div></div>';
+  return html;
+}
+function questionSettings(){
+  if(!coupleId)return toast("Join a couple first.");
+  const d=S.dailyQuestion||{},timezone=d.timezone||"UTC",time=String(d.delivery_time||"09:00").slice(0,5);
+  const fa=((S.meta.find(x=>x.id==="u"+me)||{}).locale||"en")==="fa";
+  sheet('<h3>'+(fa?'تنظیم پرسش روزانه':'Daily question settings')+'</h3><div class="mute">'+(fa?'منطقه زمانی مشترک زوج':'Shared couple timezone')+'</div><input id="questionTimezone" maxlength="64" value="'+esc(timezone)+'" placeholder="Europe/Paris"><div class="mute">'+(fa?'زمان ارسال یادآوری':'Reminder time')+'</div><input id="questionTime" type="time" value="'+esc(time)+'"><label class="row"><input id="questionsEnabled" type="checkbox" style="width:auto" '+(d.enabled!==false?'checked':'')+'> '+(fa?'فعال‌بودن پرسش‌های روزانه':'Enable daily questions')+'</label><p class="mute">'+(fa?'زمان‌بندی برای هر دو نفر بر اساس همین منطقه زمانی انجام می‌شود.':'Both partners share this timezone and reminder schedule.')+'</p>',async s=>{
+    const tz=s.querySelector("#questionTimezone").value.trim(),tm=s.querySelector("#questionTime").value;
+    if(!tz||!tm){toast("Enter a valid IANA timezone and reminder time.");return false;}
+    await WangerData.setQuestionPreferences(sb,tz,tm,s.querySelector("#questionsEnabled").checked);
+    await load();render();toast("Daily question settings updated.");
+  });
+}
 function render(){
   const a=$("#app"),f=document.activeElement;
   if(f&&f.id==="q")return;
   const banner=isLoading?'<div class="card"><b>Loading your private data…</b><div class="mute">Connecting to your secure account.</div></div>':!navigator.onLine?'<div class="card"><b>Offline</b><div class="mute">Reconnect before saving changes.</div></div>':syncError?'<div class="card" style="border:1px solid var(--acc)"><b>Sync needs attention</b><div class="mute">'+esc(syncError)+'</div><button class="btn ghost" id="retry" style="margin-top:10px">Retry sync</button></div>':'<div class="card"><b>Securely connected</b><div class="mute">Your data is loaded from your private account.</div></div>';
-  a.innerHTML=banner+(!coupleId?'<div class="card"><b>Connect with your partner</b><div class="mute">Open the bot and use /invite to create your private couple space before saving shared features.</div></div>':"")+{home,status,events,diary}[tab]();
-  $("#bar").innerHTML=[["home","🏠","Home"],["status","🙂","Status"],["events","🗓️","Events"],["diary","📖","Diary"]].map(x=>'<button class="'+(tab===x[0]?"on":"")+'" data-t="'+x[0]+'"><b>'+x[1]+'</b>'+x[2]+'</button>').join("");
-  $("#fab").textContent={home:"📷",status:"💬",events:"🗓️",diary:"📖"}[tab];
+  a.innerHTML=banner+(!coupleId?'<div class="card"><b>Connect with your partner</b><div class="mute">Open the bot and use /invite to create your private couple space before saving shared features.</div></div>':"")+{home,status,events,diary,questions}[tab]();
+  $("#bar").innerHTML=[["home","🏠","Home"],["questions","💬","Questions"],["status","🙂","Status"],["events","🗓️","Events"],["diary","📖","Diary"]].map(x=>'<button class="'+(tab===x[0]?"on":"")+'" data-t="'+x[0]+'"><b>'+x[1]+'</b>'+x[2]+'</button>').join("");
+  $("#fab").textContent={home:"📷",questions:"⚙️",status:"💬",events:"🗓️",diary:"📖"}[tab];
   wire();
 }
 function wire(){
   document.querySelectorAll("#bar button").forEach(b=>b.onclick=()=>{tab=b.dataset.t;render()});
   const retry=$("#retry");if(retry)retry.onclick=async()=>{retry.disabled=true;syncError="";isLoading=true;render();try{await load()}catch(e){syncError="Data could not be loaded. Check the connection and retry."}finally{isLoading=false;render()}};
-  $("#fab").onclick=()=>{if(tab==="events")addEvent();else if(tab==="diary"||tab==="home")addDiary();else{tab="home";render()}};
+  $("#fab").onclick=()=>{if(tab==="events")addEvent();else if(tab==="diary"||tab==="home")addDiary();else if(tab==="questions")questionSettings();else{tab="home";render()}};
   const g=id=>document.getElementById(id);
   if(g("cfg"))g("cfg").onclick=settings;
   if(g("prof"))g("prof").onclick=profileSheet;
   if(g("cyc"))g("cyc").onclick=cycleSheet;
   if(g("miss"))g("miss").onclick=()=>toast("The missing-you counter is planned for Phase 3.");
+  if(tab==="questions"){
+    const settingsButton=g("questionSettings");if(settingsButton)settingsButton.onclick=questionSettings;
+    const submit=g("submitDailyAnswer");if(submit)submit.onclick=async()=>{
+      const body=g("dailyAnswer").value.trim();if(!body)return toast("Write your answer first.");
+      submit.disabled=true;submit.textContent="Saving…";
+      try{await WangerData.submitDailyAnswer(sb,body);await load();render();toast("Your answer is saved privately.");}
+      catch(error){submit.disabled=false;submit.textContent="Submit answer";toast(error.message==="already_answered"?"You have already answered today.":error.message==="answer_invalid"?"Answers must be 1–2000 characters.":"Could not save your answer. Please retry.");}
+    };
+  }
   if(tab==="status"){
     pick(a=document,"#mg .m");pick(document,"#ag .chip");
     g("share").onclick=async()=>{const m=document.querySelector("#mg .m.on");if(!m)return toast("Pick a mood first");
