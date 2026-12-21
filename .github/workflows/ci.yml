@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, security-architecture, frontend-auth-integration, phase-0-stabilization, phase-1-persistence, phase-2-privacy-lifecycle]
+    branches: [main, security-architecture, frontend-auth-integration, phase-0-stabilization, phase-1-persistence, phase-2-privacy-lifecycle, phase-4-daily-questions]
   pull_request:
-    branches: [main, phase-0-stabilization, phase-1-persistence]
+    branches: [main, phase-0-stabilization, phase-1-persistence, phase-2-privacy-lifecycle]
 
 concurrency:
   group: wanger-couples-ci-${{ github.event.pull_request.head.ref || github.ref }}-${{ github.sha }}
