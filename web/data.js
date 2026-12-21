@@ -197,11 +197,12 @@
   }
   async function removeProfilePhoto(client,userId,oldPath){
     unwrap(await client.from("profiles").update({photo_path:null}).eq("id",userId));
+    let cleanupWarning=false;
     if(oldPath&&oldPath.startsWith(userId+"/")){
       const removed=await client.storage.from("profile-photos").remove([oldPath]);
-      if(removed.error)throw removed.error;
+      cleanupWarning=!!removed.error;
     }
-    return true;
+    return {cleanupWarning};
   }
   const api={load,save,setConsent,revokeInvitation,leaveCouple,exportMyData,
     uploadProfilePhoto,removeProfilePhoto,mapMoodRows,mapDiaryRows,mapEventRows};
