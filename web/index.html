@@ -58,6 +58,52 @@ const profileTZ=()=>profilePrefs().tz||Intl.DateTimeFormat().resolvedOptions().t
 const dateParts=(date,zone)=>{const p=new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date);const o={};p.forEach(x=>o[x.type]=x.value);return o;};
 const today=()=>{const p=dateParts(new Date(),profileTZ());return p.year+"-"+p.month+"-"+p.day;};
 const $=s=>document.querySelector(s);
+const FA_TEXT={
+  "Home":"خانه","Status":"حال من","Events":"رویدادها","Diary":"خاطرات","Settings":"تنظیمات",
+  "Profile":"پروفایل","How are you feeling?":"امروز چه حسی داری؟","Activity":"فعالیت",
+  "Note for your partner":"پیامی برای شریک عاطفی‌ات","Save Status":"ثبت حال من",
+  "Upcoming":"پیش‌رو","Past":"گذشته","New event":"رویداد جدید","Title, e.g. Our anniversary":"عنوان، مثلاً سالگرد ما",
+  "Date type":"نوع مناسبت","Other event":"رویداد دیگر","Birthday":"تولد","Anniversary":"سالگرد",
+  "Repeats every year.":"هر سال تکرار می‌شود.","New entry":"خاطره جدید","Who can read this?":"چه کسی می‌تواند بخواند؟",
+  "Private, only me":"خصوصی، فقط خودم","Shared with my partner":"مشترک با شریک عاطفی‌ام",
+  "Category":"دسته‌بندی","How did you feel?":"چه حسی داشتی؟","Publish":"ثبت خاطره",
+  "Together since":"شروع رابطه از","Language":"زبان","Timezone (IANA)":"منطقه زمانی (IANA)",
+  "Use a timezone such as Europe/Paris or Asia/Tehran.":"منطقه‌ای مانند Europe/Paris یا Asia/Tehran وارد کن.",
+  "Theme":"پوسته","System":"سیستم","Light":"روشن","Dark":"تیره",
+  "Privacy, relationship and account controls":"تنظیمات حریم خصوصی، رابطه و حساب",
+  "Privacy & sharing":"حریم خصوصی و اشتراک‌گذاری","Relationship & invitations":"رابطه و دعوت‌ها",
+  "Export my data":"دریافت خروجی اطلاعات","Delete my account":"حذف حساب",
+  "Thinking about you 💭":"به یادت هستم 💭","Send a miss-you":"دلم برات تنگ شده",
+  "Sent today ✓":"امروز فرستاده شد ✓","UPCOMING BIRTHDAYS & DATES":"تولدها و مناسبت‌های پیش‌رو",
+  "No dates in the next 30 days":"در ۳۰ روز آینده مناسبتی نیست",
+  "You are offline. Reconnect before saving changes.":"آفلاین هستی. برای ذخیره تغییرات دوباره وصل شو.",
+  "Securely connected":"اتصال امن برقرار است","Your data is loaded from your private account.":"اطلاعات از حساب خصوصی تو بارگذاری شده است.",
+  "Loading your private data…":"در حال بارگذاری اطلاعات خصوصی…","Connect with your partner":"اتصال به شریک عاطفی",
+  "Open the bot and use /invite to create your private couple space before saving shared features.":"برای ساخت فضای مشترک، ربات را باز کن و دستور /invite را اجرا کن.",
+  "No events yet.":"هنوز رویدادی ثبت نشده است.","No diaries yet.":"هنوز خاطره‌ای ثبت نشده است.",
+  "Search memories…":"جست‌وجو در خاطرات…","All":"همه","Save":"ذخیره","Close":"بستن",
+  "Your miss-you signal is sent.":"پیام دلتنگی فرستاده شد.","Signal saved.":"ثبت شد.",
+  "Preferences saved.":"تنظیمات ذخیره شد.","Enter a valid IANA timezone.":"یک منطقه زمانی معتبر IANA وارد کن."
+};
+function localizeDOM(root=document){
+  const locale=profilePrefs().locale||"fa";
+  document.documentElement.lang=locale;
+  document.documentElement.dir=locale==="fa"?"rtl":"ltr";
+  if(locale!=="fa")return;
+  const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+  let node;
+  while((node=walker.nextNode())){
+    const raw=node.nodeValue,trimmed=raw.trim();
+    if(FA_TEXT[trimmed])node.nodeValue=raw.replace(trimmed,FA_TEXT[trimmed]);
+  }
+  root.querySelectorAll("input[placeholder],textarea[placeholder],button[aria-label]").forEach(el=>{
+    const key=el.getAttribute("placeholder")||el.getAttribute("aria-label");
+    if(FA_TEXT[key]){
+      if(el.hasAttribute("placeholder"))el.setAttribute("placeholder",FA_TEXT[key]);
+      else el.setAttribute("aria-label",FA_TEXT[key]);
+    }
+  });
+}
 function toast(t){const e=document.createElement("div");e.className="toast";e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),2200)}
 const SB_URL="https://solxcwqrlwixgrchcety.supabase.co";
 const SB_KEY="sb_publishable_BiwYOaSeJttrSHree0LDtg_xE9YlTAZ";
@@ -311,7 +357,7 @@ function render(){
   if(f&&f.id==="q")return;
   const banner=isLoading?'<div class="card"><b>Loading your private data…</b><div class="mute">Connecting to your secure account.</div></div>':!navigator.onLine?'<div class="card"><b>Offline</b><div class="mute">Reconnect before saving changes.</div></div>':syncError?'<div class="card" style="border:1px solid var(--acc)"><b>Sync needs attention</b><div class="mute">'+esc(syncError)+'</div><button class="btn ghost" id="retry" style="margin-top:10px">Retry sync</button></div>':'<div class="card"><b>Securely connected</b><div class="mute">Your data is loaded from your private account.</div></div>';
   a.innerHTML=banner+(!coupleId?'<div class="card"><b>Connect with your partner</b><div class="mute">Open the bot and use /invite to create your private couple space before saving shared features.</div></div>':"")+{home,status,events,diary}[tab]();
-  $("#bar").innerHTML=[["home","🏠","Home"],["status","🙂","Status"],["events","🗓️","Events"],["diary","📖","Diary"]].map(x=>'<button class="'+(tab===x[0]?"on":"")+'" data-t="'+x[0]+'"><b>'+x[1]+'</b>'+x[2]+'</button>').join("");
+  localizeDOM(a);\n  $("#bar").innerHTML=[["home","🏠","Home"],["status","🙂","Status"],["events","🗓️","Events"],["diary","📖","Diary"]].map(x=>'<button class="'+(tab===x[0]?"on":"")+'" data-t="'+x[0]+'"><b>'+x[1]+'</b>'+x[2]+'</button>').join("");
   $("#fab").textContent={home:"📷",status:"💬",events:"🗓️",diary:"📖"}[tab];
   wire();
 }
