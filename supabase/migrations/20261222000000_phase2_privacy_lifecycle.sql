@@ -116,14 +116,14 @@ language sql
 stable
 security definer
 set search_path=''
-as $
+as $$
   select coalesce(jsonb_agg(jsonb_build_object(
     'id',i.id,'couple_id',i.couple_id,'expires_at',i.expires_at,
     'used_at',i.used_at,'revoked_at',i.revoked_at
   ) order by i.expires_at desc),'[]'::jsonb)
   from public.invitations i
   where i.created_by=(select auth.uid())
-$;
+$$;
 revoke all on function public.get_my_invitation_history() from public, anon;
 grant execute on function public.get_my_invitation_history() to authenticated;
 
@@ -133,7 +133,7 @@ language sql
 stable
 security definer
 set search_path=''
-as $
+as $$
   select coalesce(jsonb_agg(jsonb_build_object(
     'couple_id',m.couple_id,
     'relationship_start_date',c.relationship_start_date,
@@ -145,7 +145,7 @@ as $
   from public.couple_members m
   join public.couples c on c.id=m.couple_id
   where m.user_id=(select auth.uid())
-$;
+$$;
 revoke all on function public.get_my_relationship_history() from public, anon;
 grant execute on function public.get_my_relationship_history() to authenticated;
 
@@ -288,7 +288,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path=''
-as $
+as $$
 begin
   delete from public.diary_entries
     where author_id=old.id and visibility='private';
@@ -297,7 +297,7 @@ begin
   delete from public.telegram_auth_rate_limits where tg_id=old.tg_id;
   return old;
 end
-$;
+$$;
 
 create index if not exists app_auth_sessions_user_id_idx
   on public.app_auth_sessions(user_id);
@@ -308,7 +308,7 @@ returns jsonb
 language plpgsql
 security definer
 set search_path=''
-as $
+as $$
 declare nonce_count integer; rate_count integer; session_count integer; outbox_count integer;
 begin
   delete from public.telegram_auth_nonces
@@ -335,7 +335,7 @@ begin
     'outbox_rows_deleted',outbox_count
   );
 end
-$;
+$$;
 revoke all on function public.purge_expired_operational_data() from public, anon, authenticated;
 grant execute on function public.purge_expired_operational_data() to service_role;
 
