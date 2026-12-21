@@ -115,6 +115,52 @@ begin
 end
 $;
 
+-- Include the prompt/category with each caller-owned daily answer in data exports.
+create or replace function public.export_my_data()
+returns jsonb
+language sql
+stable
+security invoker
+set search_path=''
+as $
+  select jsonb_build_object(
+    'schema_version',3,
+    'exported_at',now(),
+    'profile',(select to_jsonb(p) from public.profiles p where p.id=(select auth.uid())),
+    'memberships',(select coalesce(jsonb_agg(to_jsonb(m)),'[]'::jsonb)
+      from public.couple_members m where m.user_id=(select auth.uid())),
+    'relationship_history',(select public.get_my_relationship_history()),
+    'couple_lifecycle',(select public.get_my_couple_lifecycle()),
+    'invitation_history',(select public.get_my_invitation_history()),
+    'consents',(select coalesce(jsonb_agg(to_jsonb(c)),'[]'::jsonb)
+      from public.sharing_consents c where c.user_id=(select auth.uid())),
+    'consent_history',(select coalesce(jsonb_agg(to_jsonb(h)),'[]'::jsonb)
+      from public.sharing_consent_events h where h.user_id=(select auth.uid())),
+    'diary',(select coalesce(jsonb_agg(to_jsonb(d)),'[]'::jsonb)
+      from public.diary_entries d),
+    'events',(select coalesce(jsonb_agg(to_jsonb(e)),'[]'::jsonb)
+      from public.events e),
+    'moods',(select coalesce(jsonb_agg(to_jsonb(m)),'[]'::jsonb)
+      from public.mood_updates m where m.user_id=(select auth.uid())),
+    'cycle_records',(select coalesce(jsonb_agg(to_jsonb(c)),'[]'::jsonb)
+      from public.cycle_records c where c.user_id=(select auth.uid())),
+    'question_log',(select coalesce(jsonb_agg(to_jsonb(q)),'[]'::jsonb)
+      from public.question_log q),
+    'answers',(select coalesce(jsonb_agg(to_jsonb(a)),'[]'::jsonb)
+      from public.answers a where a.user_id=(select auth.uid())),
+    'daily_answers',(select coalesce(jsonb_agg(jsonb_build_object(
+      'day',a.day,'question_id',l.question_id,'category',cat.code,
+      'prompt_fa',q.prompt_fa,'prompt_en',q.prompt_en,
+      'answer',a.body,'created_at',a.created_at
+    ) order by a.day desc),'[]'::jsonb)
+      from public.answers a
+      join public.question_log l on l.couple_id=a.couple_id and l.day=a.day
+      join public.daily_questions q on q.id=l.question_id
+      join public.question_categories cat on cat.id=q.category_id
+      where a.user_id=(select auth.uid()))
+  )
+$;
+
 -- The question day is a date in the couple's explicitly configured IANA timezone.
 create or replace function public.ensure_daily_question(p_couple uuid,p_now timestamptz default now())
 returns date
@@ -272,8 +318,11 @@ begin
   loop
     d := public.ensure_daily_question(c.id,p_now);
     select question_id into qid from public.question_log where couple_id=c.id and day=d;
-    for member in select user_id from public.couple_members
-      where couple_id=c.id and left_at is null order by user_id
+    for member in select cm.user_id from public.couple_members cm
+      where cm.couple_id=c.id and cm.left_at is null
+        and not exists(select 1 from public.answers a
+          where a.couple_id=c.id and a.day=d and a.user_id=cm.user_id)
+      order by cm.user_id
     loop
       insert into public.notifications_outbox(user_id,kind,payload,dedupe_key)
       values(member.user_id,'daily_question',
