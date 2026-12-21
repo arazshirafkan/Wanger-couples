@@ -109,3 +109,29 @@ test("profile photo uploads reject unsupported formats and oversized files", asy
     /photo_too_large/
   );
 });
+
+
+test("daily answer submission uses the authenticated RPC and trims input", async () => {
+  const calls = [];
+  const client = { rpc(name,args) { calls.push({name,args}); return Promise.resolve({data:{completed:false},error:null}); } };
+  const result = await data.submitDailyAnswer(client,"  honest answer  ");
+  assert.deepEqual(calls[0],{name:"submit_daily_answer",args:{p_body:"honest answer"}});
+  assert.deepEqual(result,{completed:false});
+});
+
+test("daily answer submission rejects empty and oversized answers before network calls", async () => {
+  const client = { rpc() { throw new Error("should_not_call"); } };
+  await assert.rejects(data.submitDailyAnswer(client,"   "),/answer_invalid/);
+  await assert.rejects(data.submitDailyAnswer(client,"x".repeat(2001)),/answer_invalid/);
+});
+
+test("question preferences validate time and use the shared settings RPC", async () => {
+  const calls = [];
+  const client = { rpc(name,args) { calls.push({name,args}); return Promise.resolve({data:null,error:null}); } };
+  await data.setQuestionPreferences(client,"Europe/Paris","09:30",true);
+  assert.deepEqual(calls[0],{
+    name:"set_question_preferences",
+    args:{p_timezone:"Europe/Paris",p_delivery_time:"09:30:00",p_enabled:true}
+  });
+  await assert.rejects(data.setQuestionPreferences(client,"Europe/Paris","25:00",true),/question_preferences_invalid/);
+});
