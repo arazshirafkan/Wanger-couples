@@ -130,7 +130,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path=''
-as $
+as $$
 begin
   if tg_op='INSERT' then
     insert into public.relationship_membership_events(user_id,couple_id,event,occurred_at)
@@ -144,7 +144,7 @@ begin
   end if;
   return new;
 end
-$;
+$$;
 create trigger relationship_membership_event_log
 after insert or update of left_at on public.couple_members
 for each row execute function public.log_relationship_membership_event();
