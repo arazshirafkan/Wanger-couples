@@ -292,6 +292,8 @@ begin
   perform t.as_user(b); perform public.set_consent(ab,'notification_details',true);
   perform t.as_user(a); perform public.leave_my_couple();
   perform t.as_admin();
+  perform t.ok((select count(*)=0 from public.miss_you_signals where couple_id=ab),
+    'separation clears prior daily signals before a later partner can join');
   perform t.ok((select count(*) from public.invitations where token_hash='h6' and revoked_at is not null)=1,
     'leaving revokes the departing member pending invitation');
   perform t.ok(t.n('select 1 from public.sharing_consents where couple_id='''||ab||''' and granted')=0, 'all couple consents revoked on separation');
