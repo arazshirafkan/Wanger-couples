@@ -149,7 +149,7 @@ async function load(){
   S.status=state.status;S.cycle=state.cycle?[state.cycle]:[];
   S.events=state.events;S.diary=state.diary;S.consents=state.consents;
   S.consentHistory=state.consentHistory||[];S.lifecycle=state.lifecycle||null;
-  S.partnerCycle=state.partnerCycle;
+  S.partnerCycle=state.partnerCycle;S.missYou=state.missYou||{my_count:0,partner_count:0,sent_today:false};
   S.meta=[state.profile];
   if(state.partnerProfile)S.meta.push(state.partnerProfile);
   if(state.coupleId)S.meta.push({id:"couple",since:state.relationshipStartDate});
