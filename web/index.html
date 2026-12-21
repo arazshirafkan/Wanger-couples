@@ -249,8 +249,8 @@ function home(){
   else h+='<div class="card pink"><b>Your partner has not shared a status yet.</b><div class="mute">Share the link so they can join. Then open the Status tab.</div></div>';
   const tn=tm&&tm.day===today()?tm.count:0,mn=mm&&mm.day===today()?mm.count:0;
   h+='<div class="card"><div class="row sp"><div><h3>Thinking about you 💭</h3><div class="mute">'+esc(pn)+' today: '+tn+' · You: '+mn+'</div></div><button class="fab" id="miss" style="width:62px;height:62px">🥺</button></div></div>';
-  if(tc&&tc.share!==false){const p=phase(tc);
-    h+='<div class="card"><div class="row sp"><div><h3>'+esc(pn)+'’s cycle</h3><div style="font-size:22px;font-weight:700">'+p.p[0]+' '+p.p[1]+'</div><div class="mute">Day '+p.day+' of '+p.L+'</div></div><div class="ring" style="border:8px dotted var(--acc)">'+p.day+'</div></div><div style="margin-top:10px">'+p.p[2]+'</div><div class="mute" style="margin-top:6px">Estimates only, not medical advice.</div></div>'}
+  if(tc&&tc.is_estimate){const labels={menstruation:"Period",follicular:"Follicular",fertile_window_estimate:"Fertile window estimate",luteal:"Luteal"};
+    h+='<div class="card"><div class="row sp"><div><h3>'+esc(pn)+'’s cycle</h3><div style="font-size:22px;font-weight:700">'+esc(labels[tc.phase]||"Cycle phase")+'</div><div class="mute">Estimated day '+Number(tc.cycle_day||0)+'</div></div><div class="ring" style="border:8px dotted var(--acc)">'+Number(tc.cycle_day||0)+'</div></div><div class="mute" style="margin-top:10px">Approximate phase only. Your partner controls sharing; exact dates are never exposed.</div></div>'}
   h+='<button class="btn ghost" id="cyc">🩸 Log my period</button>';
   const ev=S.events.map(e=>({...e,...nextOcc(e.date)})).filter(e=>e.days<=7).sort((a,b)=>a.days-b.days);
   h+='<h3 style="margin:22px 4px 8px">THIS WEEK</h3>'+(ev.length?ev.map(e=>'<div class="card ev row sp"><b>'+esc(e.title)+'</b><span class="num">'+e.days+'</span></div>').join(""):'<div class="mute" style="text-align:center">No events this week</div>');
@@ -258,11 +258,13 @@ function home(){
 }
 function status(){
   const m=mine("status")||{};
+  const moodShared=S.consents.some(x=>x.scope==="mood"&&x.granted);
   return '<h1>How are you feeling?</h1><div class="card pink row"><div class="big">'+esc(m.emoji||"🙂")+'</div><div><b>'+esc(m.label||"Pick a mood")+'</b><div class="mute">'+esc(m.act||"")+'</div></div></div>'+
   '<div class="moods" id="mg">'+MOODS.map(x=>'<div class="m'+(m.label===x[1]?" on":"")+'" data-v="'+x[1]+'" data-e="'+x[0]+'">'+x[0]+'</div>').join("")+'</div>'+
   '<h3>Activity</h3><div id="ag">'+ACTS.map(a=>'<span class="chip'+(m.act===a?" on":"")+'" data-v="'+a+'">'+a+'</span>').join("")+'</div>'+
   '<h3 style="margin-top:8px">Note for your partner</h3><textarea id="nt" placeholder="Write something sweet…" style="min-height:70px">'+esc(m.note||"")+'</textarea>'+
-  '<button class="btn" id="share">Share Status</button>';
+  '<label class="row"><input id="mshare" type="checkbox" style="width:auto" '+(moodShared?"checked":"")+'> Allow my partner to see my mood and note</label><div class="mute">Off by default. You can revoke this any time.</div>'+
+  '<button class="btn" id="share">Save Status</button>';
 }
 function events(){
   const all=S.events.map(e=>({...e,...nextOcc(e.date)})).sort((a,b)=>a.days-b.days);
@@ -293,7 +295,7 @@ function wire(){
   if(g("cfg"))g("cfg").onclick=settings;
   if(g("prof"))g("prof").onclick=profileSheet;
   if(g("cyc"))g("cyc").onclick=cycleSheet;
-  if(g("miss"))g("miss").onclick=async()=>{const m=mine("miss"),n=(m&&m.day===today()?m.count:0)+1;await put("miss",me,{count:n,day:today(),ts:Date.now()});toast("Sent 🥺 "+n+" today")};
+  if(g("miss"))g("miss").onclick=()=>toast("The missing-you counter is planned for Phase 3.");
   if(tab==="status"){
     pick(a=document,"#mg .m");pick(document,"#ag .chip");
     g("share").onclick=async()=>{const m=document.querySelector("#mg .m.on");if(!m)return toast("Pick a mood first");
