@@ -26,7 +26,8 @@ Some of these categories can be highly sensitive. Do not populate production wit
 - Sensitive partner views require explicit, revocable consent.
 - New diary entries are private unless the user explicitly selects shared visibility.
 - Mood and estimated cycle-phase sharing are opt-in and revocable; raw cycle dates remain owner-only.
-- Couple events are shared with active members of that couple.
+- Couple events are shared with active members of that couple. Birthday and anniversary entries are shared only when a member explicitly adds them to the shared events calendar; the profile birthday field remains owner-only.
+- Daily miss-you signals contain no message text and are limited to one signal per active member per couple-local day. Partners see aggregate counts, not a timestamped activity feed.
 - Consent must be checked at read time, not only when data is written; each user can inspect their own consent history.
 - Leaving a couple revokes both partners' active sharing consents and unused invitations.
 - Profile photos live in a private Storage bucket. The owner and current active partner can download them through authenticated Storage access; no long-lived signed URL is exposed.
