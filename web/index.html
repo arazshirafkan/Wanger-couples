@@ -398,7 +398,7 @@ async function exportMyData(){
   }catch(error){toast("Data export failed. Please retry.");}
 }
 function deleteAccountSheet(){
-  sheet('<h3>Delete my account permanently</h3><p>This removes your account and private records, deletes your profile photo, revokes both partners’ sharing permissions, and ends your active couple membership. Shared diary entries are retained for the other person with your authorship anonymised. This cannot be undone.</p><p class="mute">Type DELETE to confirm. Export your data first if you need a copy.</p><input id="confirmDelete" autocomplete="off" placeholder="DELETE">',async s=>{
+  sheet('<h3>Delete my account permanently</h3><p>This removes your account and private records, deletes your profile photo, revokes both partners’ sharing permissions, and ends your active couple membership. Shared diary entries are retained for the other person with your authorship anonymised. Encrypted provider-managed backups may retain deleted data until their configured retention period expires. This cannot be undone.</p><p class="mute">Type DELETE to confirm. Export your data first if you need a copy.</p><input id="confirmDelete" autocomplete="off" placeholder="DELETE">',async s=>{
     if(s.querySelector("#confirmDelete").value.trim()!=="DELETE"){toast("Type DELETE exactly to confirm.");return false;}
     const {data,error}=await sb.auth.getSession();
     if(error||!data.session?.access_token)throw new Error("session_missing");
