@@ -149,6 +149,10 @@ begin
     'active partner can read a profile photo');
   perform t.ok(t.rows('delete from storage.objects where name like ''%/avatar.webp''')=0,
     'partner cannot delete another user profile photo');
+  perform t.fails(format(
+    'insert into storage.objects(bucket_id,name,owner_id) values(%L,%L,%L)',
+    'profile-photos',a::text||'/stolen.webp',b
+  ));
   perform t.as_user(c);
   perform t.ok(t.n('select 1 from storage.objects where name like ''%/avatar.webp''')=0,
     'unrelated account cannot read profile photos');
