@@ -14,7 +14,7 @@ do $$
 declare a uuid:='a0000000-0000-0000-0000-00000000000a'; b uuid:='a0000000-0000-0000-0000-00000000000b';
   c uuid:='a0000000-0000-0000-0000-00000000000c'; d uuid:='a0000000-0000-0000-0000-00000000000d'; e uuid:='a0000000-0000-0000-0000-00000000000e';
   ab uuid; cd uuid; s uuid:=gen_random_uuid(); p uuid:=gen_random_uuid();
-  session_event jsonb; app_session_id uuid:=gen_random_uuid();
+  session_event jsonb; app_session_id uuid:=gen_random_uuid(); inv uuid;
 begin
   perform t.as_admin();
   insert into auth.users(id,email) select x,x||'@x' from unnest(array[a,b,c,d,e]) x;
@@ -92,6 +92,73 @@ begin
   perform t.ok(t.n('select 1 from public.events')=0, 'different couple cannot read events');
   perform t.fails('insert into public.events(couple_id,created_by,title,event_date) values('''||ab||''','''||c||''',''bad'',current_date)');
   perform t.as_anon(); perform t.fails('select * from public.profiles'); perform t.fails('select * from public.diary_entries');
+
+  -- Phase 2 lifecycle summary and invitation revocation.
+  perform t.as_user(a);
+  select id into inv from public.invitations
+    where created_by=a and used_at is null and revoked_at is null
+    order by expires_at desc limit 1;
+  perform t.ok(
+    (public.get_my_couple_lifecycle()->>'couple_id')::uuid=ab,
+    'user can read only their active couple lifecycle'
+  );
+  perform t.ok(
+    jsonb_array_length(public.get_my_couple_lifecycle()->'pending_invitations')>=1,
+    'lifecycle summary lists pending invitations without token hashes'
+  );
+  perform t.ok(
+    not (public.get_my_couple_lifecycle()->'pending_invitations'->0 ? 'token_hash'),
+    'invitation token hashes are never exposed to the client'
+  );
+  perform public.revoke_my_invitation(inv);
+  perform t.ok(
+    jsonb_array_length(public.get_my_couple_lifecycle()->'pending_invitations')=0,
+    'owner can revoke their own pending invitation'
+  );
+  perform t.as_user(e);
+  perform public.leave_my_couple();
+  perform t.ok((select count(*) from public.couple_members where user_id=e and left_at is null)=0,
+    'leaving without an active couple is a safe no-op');
+
+  -- Consent history is owner-only and records effective state changes.
+  perform t.as_user(a);
+  perform public.set_consent(ab,'mood',false);
+  perform public.set_consent(ab,'mood',false);
+  perform t.ok((select count(*) from public.sharing_consent_events
+    where user_id=a and couple_id=ab and scope='mood')=1,
+    'consent history records state changes but not duplicate no-ops');
+  perform t.as_user(b);
+  perform t.ok(t.n('select 1 from public.sharing_consent_events where user_id='''||a||'''')=0,
+    'partner cannot read another user consent history');
+
+  -- Profile photos are private Storage objects readable by the active partner only.
+  perform t.as_user(a);
+  insert into storage.objects(bucket_id,name,owner_id)
+    values('profile-photos',a::text||'/avatar.webp',a);
+  perform t.as_user(b);
+  perform t.ok(t.n('select 1 from storage.objects where name like ''%/avatar.webp''')=1,
+    'active partner can read a profile photo');
+  perform t.ok(t.rows('delete from storage.objects where name like ''%/avatar.webp''')=0,
+    'partner cannot delete another user profile photo');
+  perform t.as_user(c);
+  perform t.ok(t.n('select 1 from storage.objects where name like ''%/avatar.webp''')=0,
+    'unrelated account cannot read profile photos');
+
+  -- Data export is scoped to the signed-in user and includes all accessible categories.
+  perform t.as_user(a);
+  perform t.ok(public.export_my_data()->'profile'->>'id'=a::text,
+    'data export includes the caller profile');
+  perform t.ok(jsonb_array_length(public.export_my_data()->'diary')=2,
+    'data export includes own private and shared diary entries');
+  perform t.ok(jsonb_array_length(public.export_my_data()->'events')=1,
+    'data export includes accessible couple events');
+  perform t.ok(public.export_my_data() ? 'consent_history',
+    'data export includes consent history');
+  perform t.ok(
+    not ((public.export_my_data()->'invitations'->0) ? 'token_hash'),
+    'data export never includes invitation token hashes'
+  );
+
   -- Cycle: raw data owner-only; partner view needs consent; revocable
   perform t.as_user(a); insert into public.cycle_records(user_id,period_start,cycle_length) values(a,current_date-3,30);
   perform t.fails(format(
@@ -131,8 +198,13 @@ begin
   -- Leaving keeps ownership; deleting the account purges private data only.
   -- Both partners' grants must be revoked so consent cannot silently revive after rejoining.
   perform t.as_user(b); perform public.set_consent(ab,'notification_details',true);
-  perform t.as_admin(); perform public.leave_couple(a);
+  perform t.as_user(a); perform public.leave_my_couple();
   perform t.ok(t.n('select 1 from public.sharing_consents where couple_id='''||ab||''' and granted')=0, 'all couple consents revoked on separation');
+  perform t.ok(t.n('select 1 from public.sharing_consent_events where user_id='''||b||''' and granted=false')>=1,
+    'separation records revocation of the partner''s grants too');
+  perform t.as_user(b);
+  perform t.ok(t.n('select 1 from storage.objects where name like ''%/avatar.webp''')=0,
+    'partner loses profile photo access after separation');
   perform t.as_user(a); perform t.ok(t.n('select 1 from public.diary_entries where id='''||p||'''')=1, 'leaver keeps own private entry');
   perform t.as_user(b); perform t.ok(t.n('select 1 from public.diary_entries where id='''||s||'''')=1, 'partner keeps shared entry after separation');
   perform t.as_admin(); delete from auth.users where id=a;
