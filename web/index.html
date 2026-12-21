@@ -331,17 +331,113 @@ function cycleSheet(){
 }
 function settings(){
   const since=(S.meta.find(x=>x.id==="couple")||{}).since||"";
-  sheet('<h3>Settings</h3><div class="mute">Together since</div><input id="sn" type="date" value="'+esc(since)+'"><div class="mute">Theme</div><div id="th"><span class="chip" data-v="">System</span><span class="chip" data-v="light">Light</span><span class="chip" data-v="dark">Dark</span></div><div class="mute" style="margin-top:8px">Your partner joins by opening this same page link.</div>',async s=>{
-    const v=s.querySelector("#sn").value;const saved=await put("meta","couple",{since:v});if(!saved)return false
-    const t=sel(s,"#th .chip");if(t!==undefined&&s.querySelector("#th .on")){t?localStorage.setItem("wanger-theme",t):localStorage.removeItem("wanger-theme");t?document.documentElement.dataset.theme=t:delete document.documentElement.dataset.theme}});
-  document.querySelectorAll("#th .chip").forEach(c=>c.onclick=()=>{document.querySelectorAll("#th .chip").forEach(x=>x.classList.remove("on"));c.classList.add("on")});
+  const s=sheet('<h3>Settings</h3><div class="mute">Together since</div><input id="sn" type="date" value="'+esc(since)+'"><div class="mute">Theme</div><div id="th"><span class="chip" data-v="">System</span><span class="chip" data-v="light">Light</span><span class="chip" data-v="dark">Dark</span></div><div class="mute" style="margin-top:8px">Privacy, relationship and account controls</div><button class="btn ghost" id="privacy" style="margin-top:8px">Privacy & sharing</button><button class="btn ghost" id="relationship" style="margin-top:8px">Relationship & invitations</button><button class="btn ghost" id="export" style="margin-top:8px">Export my data</button><button class="btn ghost" id="delete" style="margin-top:8px;color:#b42318">Delete my account</button>',async s=>{
+    const v=s.querySelector("#sn").value;
+    const saved=await put("meta","couple",{since:v});
+    if(!saved)return false;
+    const t=sel(s,"#th .chip");
+    if(t!==undefined&&s.querySelector("#th .on")){
+      t?localStorage.setItem("wanger-theme",t):localStorage.removeItem("wanger-theme");
+      t?document.documentElement.dataset.theme=t:delete document.documentElement.dataset.theme;
+    }
+  });
+  s.querySelector("#privacy").onclick=privacySettings;
+  s.querySelector("#relationship").onclick=relationshipSettings;
+  s.querySelector("#export").onclick=exportMyData;
+  s.querySelector("#delete").onclick=deleteAccountSheet;
+  s.querySelectorAll("#th .chip").forEach(chip=>chip.onclick=()=>{
+    s.querySelectorAll("#th .chip").forEach(x=>x.classList.remove("on"));
+    chip.classList.add("on");
+  });
+}
+function privacySettings(){
+  if(!coupleId)return toast("Join a couple before managing partner sharing.");
+  const granted=scope=>S.consents.some(x=>x.scope===scope&&x.granted);
+  const history=S.consentHistory.slice(0,20).map(item=>
+    '<div class="row sp" style="padding:8px 0;border-bottom:1px solid var(--line)"><span>'+esc(item.scope.replace("_"," "))+'</span><span class="mute">'+(item.granted?"Enabled":"Revoked")+' · '+esc(new Date(item.occurred_at).toLocaleString())+'</span></div>'
+  ).join("")||'<div class="mute">No consent changes recorded yet.</div>';
+  sheet('<h3>Privacy & sharing</h3><p class="mute">Each setting controls what your active partner can see. Changes take effect immediately and can be revoked later.</p><label class="row"><input id="moodConsent" type="checkbox" style="width:auto" '+(granted("mood")?"checked":"")+'> Share my mood updates and notes</label><label class="row"><input id="cycleConsent" type="checkbox" style="width:auto" '+(granted("cycle_phase")?"checked":"")+'> Share estimated cycle phase only</label><div class="card" style="box-shadow:none"><b>Never shared</b><div class="mute">Exact cycle dates, private diary entries, birthday and private profile details are not shared by these controls.</div></div><h3 style="margin-top:18px">Recent consent history</h3>'+history,async s=>{
+    await WangerData.setConsent(sb,coupleId,"mood",s.querySelector("#moodConsent").checked);
+    await WangerData.setConsent(sb,coupleId,"cycle_phase",s.querySelector("#cycleConsent").checked);
+    await load();render();toast("Sharing preferences updated.");
+  });
+}
+function relationshipSettings(){
+  if(!coupleId)return toast("You are not currently in a couple.");
+  const life=S.lifecycle||{},invites=life.pending_invitations||[];
+  const inviteHtml=invites.length?invites.map(item=>
+    '<div class="card row sp" style="box-shadow:none"><div><b>Pending invitation</b><div class="mute">Expires '+esc(new Date(item.expires_at).toLocaleString())+'</div></div><button class="chip" data-revoke="'+esc(item.id)+'">Revoke</button></div>'
+  ).join(""):'<div class="mute">No active invitations created by you.</div>';
+  const s=sheet('<h3>Relationship & invitations</h3><div class="card"><b>Active relationship</b><div class="mute">'+Number(life.active_member_count||1)+' active member(s). Leaving revokes sharing for both people and invalidates pending invitations.</div></div><h3>Invitations</h3>'+inviteHtml+'<div class="mute">To create a new invitation, open the Wanger Couples bot and send /invite. Only the invitation owner can revoke it.</div><button class="btn ghost" id="leave" style="margin-top:18px;color:#b42318">Leave this couple</button>');
+  s.querySelectorAll("[data-revoke]").forEach(button=>button.onclick=async()=>{
+    button.disabled=true;
+    try{
+      await WangerData.revokeInvitation(sb,button.dataset.revoke);
+      await load();render();s.remove();relationshipSettings();toast("Invitation revoked.");
+    }catch(error){button.disabled=false;toast("Could not revoke this invitation.");}
+  });
+  s.querySelector("#leave").onclick=leaveCoupleSheet;
+}
+function leaveCoupleSheet(){
+  sheet('<h3>Leave this couple?</h3><p>This immediately ends your active relationship membership, revokes sharing grants for both partners, and cancels pending invitations. Your private diary entries remain yours. Shared diary entries and shared events remain available to the other person.</p><p class="mute">Type LEAVE to confirm.</p><input id="confirmLeave" autocomplete="off" placeholder="LEAVE">',async s=>{
+    if(s.querySelector("#confirmLeave").value.trim()!=="LEAVE"){toast("Type LEAVE exactly to confirm.");return false;}
+    await WangerData.leaveCouple(sb);
+    await load();render();toast("You left the couple. Sharing has been revoked.");
+  },"Leave couple");
+}
+async function exportMyData(){
+  try{
+    const payload=await WangerData.exportMyData(sb);
+    const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
+    const url=URL.createObjectURL(blob),a=document.createElement("a");
+    a.href=url;a.download="wanger-couples-export-"+today()+".json";
+    document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+    toast("Your data export is ready.");
+  }catch(error){toast("Data export failed. Please retry.");}
+}
+function deleteAccountSheet(){
+  sheet('<h3>Delete my account permanently</h3><p>This removes your account and private records, deletes your profile photo, revokes both partners’ sharing permissions, and ends your active couple membership. Shared diary entries are retained for the other person with your authorship anonymised. This cannot be undone.</p><p class="mute">Type DELETE to confirm. Export your data first if you need a copy.</p><input id="confirmDelete" autocomplete="off" placeholder="DELETE">',async s=>{
+    if(s.querySelector("#confirmDelete").value.trim()!=="DELETE"){toast("Type DELETE exactly to confirm.");return false;}
+    const {data,error}=await sb.auth.getSession();
+    if(error||!data.session?.access_token)throw new Error("session_missing");
+    const result=await fetch(SB_URL+"/functions/v1/delete-account",{
+      method:"POST",
+      headers:{"Content-Type":"application/json","apikey":SB_KEY,"Authorization":"Bearer "+data.session.access_token},
+      cache:"no-store",redirect:"error",referrerPolicy:"no-referrer"
+    });
+    const body=await result.json().catch(()=>({}));
+    if(!result.ok||body.deleted!==true)throw new Error(body.error||"account_deletion_failed");
+    try{await sb.auth.signOut({scope:"local"})}catch(_){}
+    me=null;coupleId=null;partnerId=null;
+    Object.keys(S).forEach(key=>{if(Array.isArray(S[key]))S[key]=[];else S[key]=null});
+    showGate("Your account and private data have been deleted.");
+    toast("Account deleted.");
+  },"Delete permanently");
 }
 function profileSheet(){
   const m=S.meta.find(x=>x.id==="u"+me)||{};
-  const s=sheet('<h3>My profile</h3><div class="row" style="margin-bottom:8px">'+av(me,72)+'<span class="mute">Profile photo upload is planned for Phase 2.</span></div><div class="mute">Name</div><input id="pn" maxlength="60" value="'+esc(m.name||"")+'"><div class="mute">Nickname your partner sees</div><input id="nk" maxlength="40" value="'+esc(m.nick||"")+'"><div class="mute">Birthday</div><input id="bd" type="date" value="'+esc(m.bday||"")+'">',async s=>{
+  const s=sheet('<h3>My profile</h3><div class="row" style="margin-bottom:8px"><span id="photoPreview">'+av(me,72)+'</span><div class="mute">Your photo is stored privately and visible only to you and your active partner.</div></div><label class="mute">Change profile photo</label><input id="photoFile" type="file" accept="image/jpeg,image/png,image/webp"><div class="mute">JPEG, PNG or WebP. Maximum 5 MB.</div>'+(m.photoPath?'<button class="btn ghost" id="removePhoto" type="button">Remove profile photo</button>':'')+'<div class="mute">Name</div><input id="pn" maxlength="60" value="'+esc(m.name||"")+'"><div class="mute">Nickname your partner sees</div><input id="nk" maxlength="40" value="'+esc(m.nick||"")+'"><div class="mute">Birthday</div><input id="bd" type="date" value="'+esc(m.bday||"")+'">',async s=>{
     const nick=s.querySelector("#nk").value.trim(),name=s.querySelector("#pn").value.trim()||m.name||"Partner",bday=s.querySelector("#bd").value;
     return await put("meta","u"+me,{name,nick,bday});
   });
+  s.querySelector("#photoFile").onchange=async event=>{
+    const file=event.target.files?.[0];if(!file)return;
+    try{
+      await WangerData.uploadProfilePhoto(sb,me,file,m.photoPath);
+      await load();render();
+      s.querySelector("#photoPreview").innerHTML=av(me,72);
+      toast("Profile photo updated.");
+    }catch(error){toast(error.message==="photo_too_large"?"Photo must be 5 MB or smaller.":error.message==="photo_type_invalid"?"Use JPEG, PNG or WebP.":"Photo upload failed.");}
+    event.target.value="";
+  };
+  const remove=s.querySelector("#removePhoto");
+  if(remove)remove.onclick=async()=>{
+    remove.disabled=true;
+    try{
+      await WangerData.removeProfilePhoto(sb,me,m.photoPath);
+      await load();render();s.remove();profileSheet();toast("Profile photo removed.");
+    }catch(error){remove.disabled=false;toast("Could not remove the profile photo.");}
+  };
 }
 </script>
 </body>
