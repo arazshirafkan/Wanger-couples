@@ -26,6 +26,7 @@ language plpgsql
 security definer
 set search_path=''
 as $$
+declare changed integer;
 begin
   if p_scope not in ('mood','cycle_phase','notification_details') then
     raise exception 'invalid_consent_scope';
@@ -33,17 +34,23 @@ begin
   if not public.is_active_member(p_couple) then
     raise exception 'not_member';
   end if;
-  insert into public.sharing_consents(user_id,couple_id,scope,granted,granted_at,revoked_at)
-  values((select auth.uid()),p_couple,p_scope,p_granted,
-    case when p_granted then now() end,
-    case when not p_granted then now() end)
-  on conflict(user_id,couple_id,scope) do update set
-    granted=excluded.granted,
-    granted_at=case when excluded.granted then now() else public.sharing_consents.granted_at end,
-    revoked_at=case when excluded.granted then null else now() end
-  where public.sharing_consents.granted is distinct from excluded.granted;
 
-  if found then
+  if p_granted then
+    insert into public.sharing_consents(user_id,couple_id,scope,granted,granted_at,revoked_at)
+    values((select auth.uid()),p_couple,p_scope,true,now(),null)
+    on conflict(user_id,couple_id,scope) do update set
+      granted=true,granted_at=now(),revoked_at=null
+    where public.sharing_consents.granted is distinct from true;
+    get diagnostics changed=row_count;
+  else
+    update public.sharing_consents
+       set granted=false,revoked_at=now()
+     where user_id=(select auth.uid()) and couple_id=p_couple
+       and scope=p_scope and granted=true;
+    get diagnostics changed=row_count;
+  end if;
+
+  if changed>0 then
     insert into public.sharing_consent_events(user_id,couple_id,scope,granted)
     values((select auth.uid()),p_couple,p_scope,p_granted);
   end if;
@@ -101,6 +108,46 @@ end
 $$;
 revoke all on function public.leave_my_couple() from public, anon;
 grant execute on function public.leave_my_couple() to authenticated;
+
+-- Safe historical views used by data export; raw invitation token hashes stay private.
+create or replace function public.get_my_invitation_history()
+returns jsonb
+language sql
+stable
+security definer
+set search_path=''
+as $
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id',i.id,'couple_id',i.couple_id,'expires_at',i.expires_at,
+    'used_at',i.used_at,'revoked_at',i.revoked_at
+  ) order by i.expires_at desc),'[]'::jsonb)
+  from public.invitations i
+  where i.created_by=(select auth.uid())
+$;
+revoke all on function public.get_my_invitation_history() from public, anon;
+grant execute on function public.get_my_invitation_history() to authenticated;
+
+create or replace function public.get_my_relationship_history()
+returns jsonb
+language sql
+stable
+security definer
+set search_path=''
+as $
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'couple_id',m.couple_id,
+    'relationship_start_date',c.relationship_start_date,
+    'joined_at',m.joined_at,
+    'left_at',m.left_at,
+    'active_member_count',(select count(*) from public.couple_members active
+      where active.couple_id=m.couple_id and active.left_at is null)
+  ) order by m.joined_at),'[]'::jsonb)
+  from public.couple_members m
+  join public.couples c on c.id=m.couple_id
+  where m.user_id=(select auth.uid())
+$;
+revoke all on function public.get_my_relationship_history() from public, anon;
+grant execute on function public.get_my_relationship_history() to authenticated;
 
 -- A safe lifecycle summary. Invitation token hashes are never returned.
 create or replace function public.get_my_couple_lifecycle()
@@ -172,8 +219,9 @@ as $$
     'profile',(select to_jsonb(p) from public.profiles p where p.id=(select auth.uid())),
     'memberships',(select coalesce(jsonb_agg(to_jsonb(m)),'[]'::jsonb)
       from public.couple_members m where m.user_id=(select auth.uid())),
-    'relationship',(select public.get_couple_context()),
+    'relationship_history',(select public.get_my_relationship_history()),
     'couple_lifecycle',(select public.get_my_couple_lifecycle()),
+    'invitation_history',(select public.get_my_invitation_history()),
     'invitations',(select coalesce(jsonb_agg(jsonb_build_object(
         'id',i.id,'couple_id',i.couple_id,'expires_at',i.expires_at,
         'used_at',i.used_at,'revoked_at',i.revoked_at
@@ -197,6 +245,12 @@ as $$
       from public.answers a where a.user_id=(select auth.uid()))
   )
 $$;
+
+-- A member who has left can still export events they personally created.
+drop policy e_sel on public.events;
+create policy e_sel on public.events for select using (
+  created_by=(select auth.uid()) or public.is_active_member(couple_id)
+);
 
 -- The partner may see a profile photo only while the couple is active.
 create or replace function public.get_couple_context_v2()
