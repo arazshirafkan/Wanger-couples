@@ -31,12 +31,21 @@ This document describes the current repository state on `phase-0-stabilization`.
 - Leaving a couple revokes active sharing consents and unused invitations in the database.
 - The legacy schema is reference-only and must not be applied.
 
+## Phase 1 persistence
+
+- `web/data.js` is the browser-side data adapter. It uses only the Supabase publishable key and the authenticated user's session.
+- The adapter reads the signed-in user's profile, active couple context, shared events, RLS-visible diary entries and moods, the user's own cycle record, consent settings, and the consent-gated estimated partner cycle view.
+- Writes are scoped to the current user and active couple. Profile updates are owner-only; diary visibility is explicit; mood and cycle sharing require consent; raw cycle dates are never returned to the partner.
+- The couple context RPC returns only the active partner's display name and nickname, not private profile fields.
+- Offline and sync-error states are visible. Failed writes are not reported as saved and are not silently copied into browser storage.
+- The data adapter is separated from the HTML UI and has Node unit tests; PostgreSQL CI exercises synthetic two-user RLS boundaries.
+
 ## Current limitations
 
-- The Mini App's feature persistence is intentionally disabled pending per-feature RLS-safe integration. Current UI writes are session-only.
+- A real Telegram-to-Supabase browser sign-in and two-account acceptance run still requires a disposable Supabase project, deployed Edge Function/Auth hook configuration and disposable Telegram accounts.
 - Daily questions, notification delivery, and reminder scheduling are not implemented in the current bot adapter.
-- The repository does not yet contain a browser E2E suite or real Telegram/Supabase integration suite.
-- The single-file HTML/JavaScript frontend is a temporary MVP structure; modularization should happen incrementally when feature integration begins.
+- Profile photo upload, full consent management, invitation management and account lifecycle UI remain later phases.
+- The frontend still has a single HTML view/controller file. Persistence is modularized, but full component-level frontend modularization is deferred to avoid a framework migration during the security integration phase.
 
 ## Environments
 
