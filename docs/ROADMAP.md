@@ -58,11 +58,17 @@ Phase 3 code and automated database/frontend tests are implemented on `phase-3-c
 
 ## Phase 4 — Daily questions
 
-- [ ] Question bank and categories.
-- [ ] Daily scheduling.
-- [ ] One answer per user per question/day.
-- [ ] Hide the first answer until both partners answer.
-- [ ] Timezone-aware delivery and completion state.
+- [x] Bilingual question bank with five categories and 30 original prompts.
+- [x] Couple-local daily question selection with stable one-question-per-couple/day assignment.
+- [x] One answer per active member per question/day; duplicate submissions are rejected.
+- [x] First answer stays private; both answers are revealed only after both active partners submit.
+- [x] Shared IANA timezone and configurable local reminder time.
+- [x] Fifteen-minute scheduler queues deduplicated outbox reminders after the couple-local delivery time.
+- [x] Mini App Questions tab, answer submission, completion state and schedule settings.
+- [x] PostgreSQL two-user RLS/domain tests and frontend adapter tests.
+- [ ] Deploy Phase 4 migration to disposable Supabase and test schedule/answer behavior with two disposable Telegram accounts.
+- [ ] Configure GitHub Actions Supabase secrets and verify a scheduled/manual daily-question enqueue run.
+- [ ] Telegram delivery remains Phase 5 work; Phase 4 queues reminders but does not deliver messages.
 
 ## Phase 5 — Notifications
 
