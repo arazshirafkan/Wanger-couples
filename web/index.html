@@ -82,9 +82,16 @@ async function put(n,id,data){
     return false;
   }
 }
+function revokePhotoObjectUrls(){
+  S.meta.forEach(profile=>{
+    if(profile.photo&&profile.photo.startsWith("blob:")){
+      URL.revokeObjectURL(profile.photo);profile.photo="";
+    }
+  });
+}
 async function load(){
   const state=await WangerData.load(sb,me);
-  S.meta.forEach(profile=>{if(profile.photo&&profile.photo.startsWith("blob:"))URL.revokeObjectURL(profile.photo)});
+  revokePhotoObjectUrls();
   coupleId=state.coupleId;partnerId=state.partnerId;
   S.status=state.status;S.cycle=state.cycle?[state.cycle]:[];
   S.events=state.events;S.diary=state.diary;S.consents=state.consents;
@@ -97,6 +104,13 @@ async function load(){
 }
 window.addEventListener("online",async()=>{if(!sb||!me)return;isLoading=true;render();try{await load()}catch(e){syncError="Data could not be loaded. Check the connection and retry."}finally{isLoading=false;render()}});
 window.addEventListener("offline",()=>{if(sb&&me)render()});
+document.addEventListener("visibilitychange",async()=>{
+  if(!sb||!me)return;
+  if(document.hidden){revokePhotoObjectUrls();return;}
+  isLoading=true;render();
+  try{await load()}catch(e){syncError="Data could not be refreshed. Check the connection and retry."}
+  finally{isLoading=false;render()}
+});
 (async()=>{
   if(!TG){
     showGate("Open this app inside Telegram. Web access is disabled.");
@@ -202,7 +216,7 @@ window.addEventListener("offline",()=>{if(sb&&me)render()});
     // revocation), immediately clear in-memory app data and return to the gate.
     sb.auth.onAuthStateChange((event)=>{
       if(event==="SIGNED_OUT"){
-        S.meta.forEach(profile=>{if(profile.photo&&profile.photo.startsWith("blob:"))URL.revokeObjectURL(profile.photo)});
+        revokePhotoObjectUrls();
         me=null;
         Object.values(S).forEach(items=>{if(Array.isArray(items))items.splice(0,items.length)});
         S.partnerCycle=null;S.lifecycle=null;S.consentHistory=[];S.consents=[];
@@ -384,6 +398,7 @@ function leaveCoupleSheet(){
   sheet('<h3>Leave this couple?</h3><p>This immediately ends your active relationship membership, revokes sharing grants for both partners, and cancels pending invitations. Your private diary entries remain yours. Shared diary entries and shared events remain available to the other person.</p><p class="mute">Type LEAVE to confirm.</p><input id="confirmLeave" autocomplete="off" placeholder="LEAVE">',async s=>{
     if(s.querySelector("#confirmLeave").value.trim()!=="LEAVE"){toast("Type LEAVE exactly to confirm.");return false;}
     await WangerData.leaveCouple(sb);
+    revokePhotoObjectUrls();
     await load();render();toast("You left the couple. Sharing has been revoked.");
   },"Leave couple");
 }
@@ -411,7 +426,7 @@ function deleteAccountSheet(){
     const body=await result.json().catch(()=>({}));
     if(!result.ok||body.deleted!==true)throw new Error(body.error||"account_deletion_failed");
     try{await sb.auth.signOut({scope:"local"})}catch(_){}
-    S.meta.forEach(profile=>{if(profile.photo&&profile.photo.startsWith("blob:"))URL.revokeObjectURL(profile.photo)});
+    revokePhotoObjectUrls();
     me=null;coupleId=null;partnerId=null;
     Object.keys(S).forEach(key=>{if(Array.isArray(S[key]))S[key]=[];else S[key]=null});
     showGate("Your account and private data have been deleted.");
