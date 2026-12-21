@@ -60,8 +60,8 @@
     if(!state.coupleId){
       if(state.profile.photoPath){
         try{
-          const signed=unwrap(await client.storage.from("profile-photos").createSignedUrl(state.profile.photoPath,3600));
-          state.profile.photo=signed&&signed.signedUrl||"";
+          const photo=unwrap(await client.storage.from("profile-photos").download(state.profile.photoPath));
+          state.profile.photo=URL.createObjectURL(photo);
         }catch(_){state.profile.photo=""}
       }
       return state;
@@ -99,8 +99,8 @@
     await Promise.all(photoPaths.map(async ([profile,key])=>{
       if(!profile||!profile[key])return;
       try{
-        const signed=unwrap(await client.storage.from("profile-photos").createSignedUrl(profile[key],3600));
-        profile.photo=signed&&signed.signedUrl||"";
+        const photo=unwrap(await client.storage.from("profile-photos").download(profile[key]));
+        profile.photo=URL.createObjectURL(photo);
       }catch(_){profile.photo=""}
     }));
     state.cycle=cycles[0]?{
