@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main, phase-0-stabilization]
 
+concurrency:
+  group: wanger-couples-ci-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
