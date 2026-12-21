@@ -81,7 +81,7 @@ async function put(n,id,data){
 }
 async function load(){
   const state=await WangerData.load(sb,me);
-  coupleId=state.coupleId;
+  coupleId=state.coupleId;partnerId=state.partnerId;
   S.status=state.status;S.cycle=state.cycle?[state.cycle]:[];
   S.events=state.events;S.diary=state.diary;S.consents=state.consents;
   S.partnerCycle=state.partnerCycle;
@@ -198,7 +198,8 @@ window.addEventListener("offline",()=>render());
     sb.auth.onAuthStateChange((event)=>{
       if(event==="SIGNED_OUT"){
         me=null;
-        Object.values(S).forEach(items=>items.splice(0,items.length));
+        Object.values(S).forEach(items=>{if(Array.isArray(items))items.splice(0,items.length)});
+        S.partnerCycle=null;coupleId=null;partnerId=null;syncError="";
         showGate("Your secure session has ended. Reopen the Mini App from Telegram to sign in again.");
       }
     });
@@ -239,8 +240,7 @@ function home(){
   if(t){const m=MOODS.find(x=>x[1]===t.label);
     h+='<div class="card pink"><div class="row sp"><div><div class="row" style="gap:8px">'+av(pid,32)+'<span class="mute">'+esc(pn)+' is</span></div><div style="font-size:30px;font-weight:800">'+esc((t.label||"").toUpperCase())+'</div>'+(t.act?'<span class="chip on" style="margin-top:8px">'+esc(t.act)+'</span>':'')+'<div class="mute">'+ago(t.ts)+'</div></div><div class="big">'+esc(t.emoji||(m&&m[0])||"🙂")+'</div></div>'+(t.note?'<div class="card" style="margin:12px 0 0;box-shadow:none"><div class="mute">NOTE FROM '+esc(pn.toUpperCase())+'</div><div style="margin-top:6px">'+esc(t.note)+'</div></div>':'')+'</div>'}
   else h+='<div class="card pink"><b>Your partner has not shared a status yet.</b><div class="mute">Share the link so they can join. Then open the Status tab.</div></div>';
-  const tn=tm&&tm.day===today()?tm.count:0,mn=mm&&mm.day===today()?mm.count:0;
-  h+='<div class="card"><div class="row sp"><div><h3>Thinking about you 💭</h3><div class="mute">'+esc(pn)+' today: '+tn+' · You: '+mn+'</div></div><button class="fab" id="miss" style="width:62px;height:62px">🥺</button></div></div>';
+  h+='<div class="card"><h3>Thinking about you 💭</h3><div class="mute">The missing-you counter is being built in Phase 3.</div></div>';
   if(tc&&tc.is_estimate){const labels={menstruation:"Period",follicular:"Follicular",fertile_window_estimate:"Fertile window estimate",luteal:"Luteal"};
     h+='<div class="card"><div class="row sp"><div><h3>'+esc(pn)+'’s cycle</h3><div style="font-size:22px;font-weight:700">'+esc(labels[tc.phase]||"Cycle phase")+'</div><div class="mute">Estimated day '+Number(tc.cycle_day||0)+'</div></div><div class="ring" style="border:8px dotted var(--acc)">'+Number(tc.cycle_day||0)+'</div></div><div class="mute" style="margin-top:10px">Approximate phase only. Your partner controls sharing; exact dates are never exposed.</div></div>'}
   h+='<button class="btn ghost" id="cyc">🩸 Log my period</button>';
