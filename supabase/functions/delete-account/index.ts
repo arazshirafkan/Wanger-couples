@@ -63,7 +63,7 @@ Deno.serve(async (request: Request) => {
     if (listError) {
       return response(502, { error: "profile_photo_cleanup_failed" });
     }
-    const names = (objects ?? []).filter((item) => item.id).map((item) => \`\${user.id}/\${item.name}\`);
+    const names = (objects ?? []).filter((item) => item.id).map((item) => user.id + "/" + item.name);
     if (names.length === 0) break;
     const { error: removeError } = await admin.storage.from("profile-photos").remove(names);
     if (removeError) return response(502, { error: "profile_photo_cleanup_failed" });
