@@ -81,3 +81,16 @@ These are separate runtime configurations. Do not assume similarly named variabl
 - Apply migrations only after disposable-environment CI and explicit review.
 - Use synthetic accounts/data for testing.
 - Revoke sessions and sharing grants when account/couple lifecycle events require it.
+
+
+## Phase 6 release-readiness review
+
+Implemented as tooling/documentation, but real-environment execution remains a release gate:
+
+- Bot liveness/readiness endpoints expose process status only.
+- `scripts/release_preflight.py` checks required files and scans browser assets for recognizable service-key/JWT-shaped credentials. Use `--check-env` only in a trusted runtime; it validates required variables and HTTPS URLs without printing values.
+- CI runs static preflight and health-server unit tests.
+- `docs/OPERATIONS.md` defines monitoring signals, incident containment, rollback and opt-in pilot policy.
+- Dependency audit, real browser E2E, external security review, secret-provider configuration and two-user Telegram/Supabase tests remain required.
+
+Static pattern scans cannot prove a repository contains no secret. Keep provider secret scanning/push protection enabled where available and rotate any credential that may have been committed.
