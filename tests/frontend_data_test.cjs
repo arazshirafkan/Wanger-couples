@@ -33,3 +33,41 @@ test("event mapping uses database date and creator fields", () => {
   assert.equal(mapped[0].date, "2026-12-21");
   assert.equal(mapped[0].uid, "user-a");
 });
+
+test("new diary writes default to private unless sharing is explicitly selected", async () => {
+  const calls = [];
+  const client = {
+    from(table) {
+      return {
+        insert(payload) {
+          calls.push({ table, payload });
+          return Promise.resolve({ data: null, error: null });
+        }
+      };
+    }
+  };
+  await data.save(client, "user-a", "couple-a", "diary", {
+    title: "Personal note", text: "Private content"
+  });
+  assert.equal(calls[0].payload.visibility, "private");
+  assert.equal(calls[0].payload.author_id, "user-a");
+  assert.equal(calls[0].payload.couple_id, "couple-a");
+});
+
+test("sharing a diary entry requires an explicit shared value", async () => {
+  const calls = [];
+  const client = {
+    from(table) {
+      return {
+        insert(payload) {
+          calls.push({ table, payload });
+          return Promise.resolve({ data: null, error: null });
+        }
+      };
+    }
+  };
+  await data.save(client, "user-a", "couple-a", "diary", {
+    title: "Shared memory", text: "Together", visibility: "shared"
+  });
+  assert.equal(calls[0].payload.visibility, "shared");
+});
