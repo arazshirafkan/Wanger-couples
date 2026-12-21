@@ -81,6 +81,7 @@ begin
   update public.profiles set nickname='A nickname' where id=a;
   perform t.as_user(b);
   perform t.ok(t.n('select 1 from public.profiles where id='''||a||'''')=0, 'partner cannot read private profile row');
+  perform t.ok(t.rows('update public.profiles set nickname=''stolen'' where id='''||a||'''')=0, 'partner cannot update another profile');
   perform t.ok(t.n('select 1 from public.events')=0, 'empty event list before insert');
   perform t.as_user(a);
   insert into public.events(couple_id,created_by,title,event_date) values(ab,a,'Anniversary',current_date+30);
