@@ -38,6 +38,30 @@ begin
   perform t.fails('select public.join_couple('''||d||''',''h4'')');                          -- revoked by newer invite
   perform public.join_couple(d,'h5');
   perform t.fails('select public.create_couple('''||a||''')');                               -- one active couple per user
+  -- Phase 1 couple context and relationship date are scoped to active members.
+  perform t.as_user(a);
+  perform t.ok(
+    (select count(*) from public.get_couple_context() where couple_id=ab and partner_id=b)=1,
+    'couple context exposes only the active partner identity and couple'
+  );
+  perform public.set_relationship_start_date(ab, current_date - 365);
+  perform t.ok(
+    (select relationship_start_date from public.couples where id=ab)=current_date - 365,
+    'active member can set the relationship start date'
+  );
+  perform t.fails(format(
+    'select public.set_relationship_start_date(%L, %L)',
+    cd, current_date
+  ));
+  perform t.fails(format(
+    'select public.set_relationship_start_date(%L, %L)',
+    ab, current_date + 1
+  ));
+  perform t.as_user(e);
+  perform t.ok(
+    (select count(*) from public.get_couple_context())=0,
+    'non-member receives no couple context'
+  );
   -- Diary privacy and anti-impersonation
   perform t.as_user(a);
   insert into public.diary_entries(id,couple_id,author_id,visibility,title,body) values(s,ab,a,'shared','t','b'),(p,ab,a,'private','t','b');
