@@ -28,6 +28,11 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_*.py'
       - name: Run static release preflight
         run: python scripts/release_preflight.py
+      - name: Validate release scripts and Docker image
+        run: |
+          python -m compileall -q bot scripts
+          bash -n scripts/restore_rehearsal.sh scripts/performance_smoke.sh
+          docker build -f bot/Dockerfile -t wanger-couples-bot ./bot
       - name: Check Mini App inline JavaScript syntax
         run: |
           python - <<'PY'
