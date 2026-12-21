@@ -152,7 +152,8 @@
       const length=Number(data.len)||28;
       if(length<15||length>60) throw new Error("cycle_length_invalid");
       const start=String(data.start||"");
-      if(!start||start>new Date().toISOString().slice(0,10)) throw new Error("cycle_start_invalid");
+      const today=new Intl.DateTimeFormat("en-CA",{timeZone:data.tz||"UTC",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+      if(!start||start>today) throw new Error("cycle_start_invalid");
       unwrap(await client.from("cycle_records").upsert({
         user_id:userId,period_start:data.start,cycle_length:length
       },{onConflict:"user_id,period_start"}));
