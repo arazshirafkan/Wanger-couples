@@ -254,6 +254,7 @@ begin
   perform t.as_admin();
   insert into public.app_auth_sessions(session_id,user_id) values(gen_random_uuid(),a);
   insert into public.telegram_auth_rate_limits(tg_id,window_start,request_count) values(1,now(),1);
+  perform public.prepare_account_deletion(a);
   delete from auth.users where id=a;
   perform t.ok((select count(*) from public.diary_entries where id=p)=0, 'account deletion purges private entry');
   perform t.ok((select count(*) from public.app_auth_sessions where user_id=a)=0,
