@@ -282,6 +282,63 @@ $$;
 revoke all on function public.get_couple_context_v2() from public, anon;
 grant execute on function public.get_couple_context_v2() to authenticated;
 
+-- Account deletion also removes authentication metadata not protected by an FK.
+create or replace function public.purge_private()
+returns trigger
+language plpgsql
+security definer
+set search_path=''
+as $
+begin
+  delete from public.diary_entries
+    where author_id=old.id and visibility='private';
+  delete from public.app_auth_sessions where user_id=old.id;
+  delete from public.telegram_auth_nonces where tg_id=old.tg_id;
+  delete from public.telegram_auth_rate_limits where tg_id=old.tg_id;
+  return old;
+end
+$;
+
+create index if not exists app_auth_sessions_user_id_idx
+  on public.app_auth_sessions(user_id);
+
+-- Scheduled operational-data cleanup. It deliberately excludes relationship content.
+create or replace function public.purge_expired_operational_data()
+returns jsonb
+language plpgsql
+security definer
+set search_path=''
+as $
+declare nonce_count integer; rate_count integer; session_count integer; outbox_count integer;
+begin
+  delete from public.telegram_auth_nonces
+    where created_at < now()-interval '24 hours';
+  get diagnostics nonce_count=row_count;
+
+  delete from public.telegram_auth_rate_limits
+    where window_start < now()-interval '7 days';
+  get diagnostics rate_count=row_count;
+
+  delete from public.app_auth_sessions
+    where started_at < now()-interval '30 days';
+  get diagnostics session_count=row_count;
+
+  delete from public.notifications_outbox
+    where (status='sent' and sent_at < now()-interval '30 days')
+       or (status in ('failed','dead') and created_at < now()-interval '90 days');
+  get diagnostics outbox_count=row_count;
+
+  return jsonb_build_object(
+    'telegram_nonces_deleted',nonce_count,
+    'rate_limits_deleted',rate_count,
+    'sessions_deleted',session_count,
+    'outbox_rows_deleted',outbox_count
+  );
+end
+$;
+revoke all on function public.purge_expired_operational_data() from public, anon, authenticated;
+grant execute on function public.purge_expired_operational_data() to service_role;
+
 -- Remove empty couple containers after the final account/member is deleted.
 create or replace function public.cleanup_empty_couple()
 returns trigger
