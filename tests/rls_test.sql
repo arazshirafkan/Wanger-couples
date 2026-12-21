@@ -227,8 +227,8 @@ begin
     'daily answer export contains only the caller response');
   perform t.as_user(e); perform t.fails('select public.submit_daily_answer(''outsider'')');
   perform t.as_admin();
-  perform t.ok(public.ensure_daily_question(ab,'2026-01-01 07:30:00+00'::timestamptz)='2025-12-31'::date,
-    'same couple/day resolves to one stable local question');
+  perform t.ok(public.ensure_daily_question(ab,'2026-01-01 07:30:00+00'::timestamptz)='2026-01-01'::date,
+    'changing the shared timezone recalculates the couple-local day');
   -- Outbox: dedupe, retry/backoff, dead letter
   perform t.as_admin(); insert into public.notifications_outbox(user_id,kind,dedupe_key,max_attempts) values(a,'q','k1',2);
   perform t.fails('insert into public.notifications_outbox(user_id,kind,dedupe_key) values('''||a||''',''q'',''k1'')');
