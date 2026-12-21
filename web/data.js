@@ -176,6 +176,17 @@
   async function sendMissYou(client){
     return unwrap(await client.rpc("send_miss_you"));
   }
+  async function submitDailyAnswer(client,body){
+    const text=String(body||"").trim();
+    if(!text||text.length>2000)throw new Error("answer_invalid");
+    return unwrap(await client.rpc("submit_daily_answer",{p_body:text}));
+  }
+  async function setQuestionPreferences(client,timezone,deliveryTime,enabled){
+    if(!timezone||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(deliveryTime||""))throw new Error("question_preferences_invalid");
+    return unwrap(await client.rpc("set_question_preferences",{
+      p_timezone:timezone,p_delivery_time:deliveryTime+":00",p_enabled:!!enabled
+    }));
+  }
   async function setConsent(client,coupleId,scope,granted){
     if(!coupleId)throw new Error("couple_required");
     return unwrap(await client.rpc("set_consent",{
@@ -222,7 +233,7 @@
     return {cleanupWarning};
   }
   const api={load,save,setConsent,revokeInvitation,leaveCouple,exportMyData,
-    uploadProfilePhoto,removeProfilePhoto,mapMoodRows,mapDiaryRows,mapEventRows,sendMissYou};
+    uploadProfilePhoto,removeProfilePhoto,mapMoodRows,mapDiaryRows,mapEventRows,sendMissYou,submitDailyAnswer,setQuestionPreferences};
   root.WangerData=api;
   if(typeof module!=="undefined"&&module.exports) module.exports=api;
 })(typeof window!=="undefined"?window:globalThis);
