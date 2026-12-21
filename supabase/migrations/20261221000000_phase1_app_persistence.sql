@@ -63,3 +63,23 @@ revoke all on function public.get_couple_context() from public, anon;
 revoke all on function public.set_relationship_start_date(uuid,date) from public, anon;
 grant execute on function public.get_couple_context() to authenticated;
 grant execute on function public.set_relationship_start_date(uuid,date) to authenticated;
+
+-- Reject future cycle starts at the database boundary, not only in the UI.
+create function public.reject_future_cycle_record()
+returns trigger
+language plpgsql
+set search_path=''
+as $$
+begin
+  if new.period_start > current_date then
+    raise exception 'cycle_start_in_future';
+  end if;
+  return new;
+end
+$$;
+
+create trigger cycle_records_no_future_start
+before insert or update of period_start on public.cycle_records
+for each row execute function public.reject_future_cycle_record();
+
+revoke all on function public.reject_future_cycle_record() from public, anon, authenticated;
