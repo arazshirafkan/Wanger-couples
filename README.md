@@ -2,76 +2,55 @@
 
 A couples companion app built around a Telegram Bot, Telegram Mini App, and Supabase.
 
-> **Security and release status:** this repository is currently public and the integration work is not production-ready. Do not store real relationship data or deploy for real users until the release blockers in [Security](docs/SECURITY.md) are resolved. The product description is not a repository visibility setting.
+> **Security and release status:** this repository is currently public and is not production-ready. Do not store real relationship data or deploy for real users until the release blockers in [Security](docs/SECURITY.md) and [Roadmap](docs/ROADMAP.md) are resolved.
 
-## Repository layout
+## Implemented product capabilities
 
-- `bot/`: Telegram bot adapter and Docker runtime.
-- `web/`: Telegram Mini App frontend.
-- `supabase/migrations/`: database migrations (review and test before applying).
-- `supabase/functions/tg-auth/`: Telegram WebApp initData verification Edge Function.
-- `supabase/functions/delete-account/`: JWT-protected account deletion Edge Function.
-- `.github/workflows/retention.yml`: daily bounded cleanup of operational metadata after the workflow is merged and its Supabase repository secrets are configured.
-- `supabase/config.toml`: Supabase CLI configuration.
-- `tests/`: SQL test fixtures and RLS/domain test scripts.
-- `supabase/legacy/`: original schema retained for reference only. Do not apply it to a new or existing database.
-- `docs/`: architecture, security, privacy, deployment and roadmap documentation.
+Feature branches currently contain:
+- **Phase 0:** Telegram Mini App authentication baseline, replay/rate-limit protections, Supabase Auth integration, core schema/RLS and CI.
+- **Phase 1:** authenticated persistence for profile, mood, diary, events, cycle data and relationship date.
+- **Phase 2:** consent history, invitation revocation, leave-couple lifecycle, data export/deletion, private profile photos and operational retention.
+- **Phase 3:** Home, Mood, Diary, Events and Profile flows; recurring events; privacy-safe miss-you signals; Persian/English localization; timezone preferences; mobile accessibility.
+- **Phase 4:** 30 bilingual daily prompts, couple-local scheduling, private-first answers and deduplicated reminder enqueueing.
 
-## Current implementation status
+The phases are implemented in review branches and are not all merged or deployed.
 
-- Telegram bot commands for opening the Mini App and creating/accepting couple invitations are implemented.
-- Telegram WebApp authentication verification, replay protection and database-backed rate limiting are implemented in the integration branch.
-- Core database tables, RLS policies, consent-aware views, couple/invitation RPCs and notification outbox foundations are present.
-- Phase 1 Mini App persistence is implemented on the `phase-1-persistence` branch: profile, mood, diary, events, cycle and relationship-date data use the authenticated Supabase session and RLS. It is not yet merged or deployed.
-- Phase 2 privacy and relationship lifecycle controls are implemented on the `phase-2-privacy-lifecycle` branch: consent history, invitation revocation, leave-couple, data export, account deletion, private profile photos and operational retention. It is not yet merged or deployed.
-- Phase 3 core couple experience is implemented on `phase-3-core-experience`: Home/Mood/Diary/Events/Profile, recurring birthday and anniversary event types, daily miss-you signals, Persian/English locale preferences, IANA timezone validation and mobile accessibility improvements. It is not yet merged or deployed.
-- Phase 4 daily questions, Phase 5 notification delivery and Phase 6 release-readiness tooling are maintained in their own review branches; no phase branch is merged or deployed yet.
-- Automated CI covers Python/inline-JavaScript syntax, PostgreSQL migrations and RLS/domain SQL tests, plus Deno type-check/HMAC test vectors. It does not yet cover real Telegram/Supabase/browser E2E behavior.
+## Verification boundary
 
-Read [Architecture](docs/ARCHITECTURE.md), [Security](docs/SECURITY.md), [Privacy](docs/PRIVACY.md), [Deployment](docs/DEPLOYMENT.md) and [Roadmap](docs/ROADMAP.md) before changing or deploying the system.
+CI covers syntax, frontend adapter tests, PostgreSQL migrations and RLS/domain tests, Telegram HMAC vectors and Edge Function checks. It does **not** prove live Telegram/Supabase authentication, real two-user behavior, browser/device usability or provider recovery.
 
-## Important safety rules
+See [Roadmap](docs/ROADMAP.md), [Architecture](docs/ARCHITECTURE.md), [Security](docs/SECURITY.md), [Privacy](docs/PRIVACY.md) and [Deployment](docs/DEPLOYMENT.md).
 
-- Do not run migrations against production until reviewed and tested on disposable infrastructure.
+## Security rules
+
+- Do not apply migrations to production until reviewed and tested on disposable infrastructure.
 - Keep production data out of development and CI.
 - Never put a Supabase service-role key or Telegram bot token in frontend code or commit real secrets.
 - Keep service-role credentials in trusted server-side secret stores only.
 - Consent must be explicit, revocable and checked at read time.
-- Do not deploy the bot or Mini App for real users until Telegram/Supabase authentication and the two-user flows pass end-to-end tests.
+- Do not enable real users until Telegram/Supabase authentication and two-user flows pass end-to-end tests.
 
 ## Telegram bot
 
-The bot is a thin trusted adapter. It does not read or write legacy tables such as `members`, `docs`, `questions_sent`, or the legacy `answers` structure.
+- `/start` opens the Mini App. Telegram identity is verified by the `tg-auth` Edge Function when the Mini App opens.
+- `/invite` creates a couple if needed and issues a random, one-use invitation; only a SHA-256 hash is stored.
+- `/start <invite-token>` accepts an invitation after authentication. The database validates expiry, revocation, single use and membership limits.
+- The Phase 4 scheduler only enqueues reminders; Telegram delivery, retries and quiet hours belong to Phase 5.
 
-- `/start` opens the Mini App. The Telegram identity is verified by the `tg-auth` Edge Function when the Mini App opens.
-- `/invite` requires the user to have opened the Mini App at least once. It creates a couple if needed and issues a random, one-use invitation. Only a SHA-256 hash of the invitation token is stored in PostgreSQL.
-- `/start <invite-token>` accepts an invitation after the recipient has authenticated in the Mini App. The database RPC validates expiry, revocation, single use and membership limits.
-- The bot adapter currently handles authentication entry and invitation flows. Diary, mood, events and cycle persistence are being integrated in the Mini App through the new schema and consent rules; daily questions and reminders remain later phases.
+## Server-side environment
 
-## Bot environment
+Required bot values (see `bot/.env.example`): `BOT_TOKEN`, `APP_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`. Never expose service-role credentials to the browser. Edge Function variables are documented separately in [Deployment](docs/DEPLOYMENT.md).
 
-Copy `bot/.env.example` to a local `.env` file for development. Do not commit the resulting file.
-
-Required server-only values:
-
-- `BOT_TOKEN`
-- `APP_URL`
-- `SUPABASE_URL`
-- `SUPABASE_SERVICE_KEY`
-
-`BOT_USERNAME` is optional. The Edge Function has a separate set of required secrets; see [Deployment](docs/DEPLOYMENT.md). Do not assume the bot and Edge Function variable names are interchangeable.
-
-## Local checks and container
-
-From the repository root:
+## Local checks
 
 ```bash
-python -m compileall -q bot
+python -m compileall -q bot scripts
 docker build -f bot/Dockerfile -t wanger-couples-bot ./bot
+bash -n scripts/restore_rehearsal.sh scripts/performance_smoke.sh
 ```
 
-The container runs as a non-root user. These commands check packaging and syntax only. They do not prove Telegram behavior, database permissions, invitation races or notification delivery.
+These checks validate syntax and packaging only, not live integration.
 
 ## Branch workflow
 
-Make changes on feature branches, review the diff, run automated tests against disposable infrastructure, and merge into `main` only after all acceptance criteria pass. Protect `main` with required CI checks and disallow force-push/deletion. Never apply unreviewed migrations to production.
+Use feature branches, review the complete diff, run CI and test against disposable infrastructure. Merge only after acceptance criteria pass. Protect `main` with required CI checks and disallow force-push/deletion. The repository is currently public; changing visibility and enabling branch protection are owner-level release tasks.
