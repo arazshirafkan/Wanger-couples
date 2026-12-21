@@ -100,9 +100,7 @@ begin
 
   -- Phase 2 lifecycle summary and invitation revocation.
   perform t.as_user(a);
-  select id into inv from public.invitations
-    where created_by=a and used_at is null and revoked_at is null
-    order by expires_at desc limit 1;
+  select (public.get_my_couple_lifecycle()->'pending_invitations'->0->>'id')::uuid into inv;
   perform t.ok(
     (public.get_my_couple_lifecycle()->>'couple_id')::uuid=ab,
     'user can read only their active couple lifecycle'
