@@ -258,7 +258,7 @@ begin
   delete from auth.users where id=a;
   perform t.ok((select count(*) from public.diary_entries where id=p)=0, 'account deletion purges private entry');
   perform t.ok((select count(*) from public.app_auth_sessions where user_id=a)=0,
-    'account deletion removes the user's session registry rows');
+    'account deletion removes the user''s session registry rows');
   perform t.ok((select count(*) from public.telegram_auth_nonces where tg_id=1)=0,
     'account deletion removes Telegram replay metadata for that identity');
   perform t.ok((select count(*) from public.telegram_auth_rate_limits where tg_id=1)=0,
