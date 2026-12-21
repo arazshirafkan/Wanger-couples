@@ -346,8 +346,8 @@ function home(){
   const t=theirs("status"),tc=S.partnerCycle,tm=theirs("miss"),mm=mine("miss"),since=(S.meta.find(x=>x.id==="couple")||{}).since;
   const pid=partnerId||(t?t.id:(tm?tm.id:null)),pn=pname(pid);
   let h='<div class="row sp"><h1>Us 💞</h1><div><button class="chip" id="prof">👤 Profile</button><button class="chip" id="cfg">⚙️ Settings</button></div></div>';
-  if(since){const d=Math.floor((Date.now()-new Date(since+"T00:00"))/864e5),tier=d>=365?"Gold":d>=150?"Rose gold":"Silver",nx=d>=365?"":d>=150?(365-d)+" days to Gold":(150-d)+" days to Rose gold";
-    h+='<div class="card row"><div class="ring" style="border:8px solid var(--acc)"><div><div style="font-size:26px">'+d+'</div><div class="mute">days</div></div></div><div><b>Together since '+esc(since)+'</b><div class="mute">'+tier+' ring'+(nx?' · '+nx:'')+'</div></div></div>'}
+  if(since){const d=daysSince(since),tier=d>=365?"Gold":d>=150?"Rose gold":"Silver",anniversary=nextOcc(since),nx=anniversary.days===0?"Your anniversary is today":anniversary.days+" days to your anniversary";
+    h+='<div class="card row"><div class="ring" style="border:8px solid var(--acc)"><div><div style="font-size:26px">'+d+'</div><div class="mute">days</div></div></div><div><b>Together since '+esc(since)+'</b><div class="mute">'+tier+' ring</div><div class="mute">'+esc(nx)+'</div></div></div>'}
   else h+='<div class="card"><b>When did your story start?</b><div class="mute">Set the date in Settings to count your days together.</div></div>';
   if(t){const m=MOODS.find(x=>x[1]===t.label);
     h+='<div class="card pink"><div class="row sp"><div><div class="row" style="gap:8px">'+av(pid,32)+'<span class="mute">'+esc(pn)+' is</span></div><div style="font-size:30px;font-weight:800">'+esc((t.label||"").toUpperCase())+'</div>'+(t.act?'<span class="chip on" style="margin-top:8px">'+esc(t.act)+'</span>':'')+'<div class="mute">'+ago(t.ts)+'</div></div><div class="big">'+esc(t.emoji||(m&&m[0])||"🙂")+'</div></div>'+(t.note?'<div class="card" style="margin:12px 0 0;box-shadow:none"><div class="mute">NOTE FROM '+esc(pn.toUpperCase())+'</div><div style="margin-top:6px">'+esc(t.note)+'</div></div>':'')+'</div>'}
