@@ -98,7 +98,7 @@
     if(kind==="diary"){
       return unwrap(await client.from("diary_entries").insert({
         couple_id:coupleId,author_id:userId,
-        visibility:data.visibility==="private"?"private":"shared",
+        visibility:data.visibility==="shared"?"shared":"private",
         title:data.title,body:data.text,category:data.cat||null,mood:data.mood||null
       }));
     }
