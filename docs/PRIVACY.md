@@ -27,19 +27,36 @@ Some of these categories can be highly sensitive. Do not populate production wit
 - New diary entries are private unless the user explicitly selects shared visibility.
 - Mood and estimated cycle-phase sharing are opt-in and revocable; raw cycle dates remain owner-only.
 - Couple events are shared with active members of that couple.
-- Consent must be checked at read time, not only when data is written.
-- Leaving a couple revokes active sharing consents and unused invitations.
-- Account deletion must remove private data and appropriately anonymize shared records according to the implemented database policy.
+- Consent must be checked at read time, not only when data is written; each user can inspect their own consent history.
+- Leaving a couple revokes both partners' active sharing consents and unused invitations.
+- Profile photos live in a private Storage bucket. The owner and current active partner can download them through authenticated Storage access; no long-lived signed URL is exposed.
+- Account deletion removes private diary, cycle records, moods, consent history, sessions and Telegram authentication metadata; shared diary entries remain for the partner with the deleted author anonymised.
+- Shared events remain available to a remaining active partner; ownership is nulled by the profile foreign key.
+- Account deletion removes profile photo objects before deleting the Auth user. A retry is safe after partial storage cleanup.
 - Service-role access is restricted to trusted server-side code.
 
-## User-facing work still required
+## Phase 2 user-facing controls
 
-- A clear consent-management screen showing each data category and current state.
-- Plain-language explanation of what the partner can see.
-- Easy revocation controls.
-- Data export and account deletion flows.
-- Retention and deletion policy for notifications, authentication metadata, backups and logs.
-- Clear explanation of derived cycle estimates and their limitations.
+- The Mini App includes a consent screen with current mood/cycle sharing states and the user's own change history.
+- The relationship screen lists and revokes invitations created by the current user, and supports leaving the couple.
+- Data export downloads a JSON copy through an authenticated, RLS-respecting RPC.
+- Account deletion requires typing DELETE and calls a JWT-protected Edge Function.
+- Profile photos use a private bucket with owner-only writes and active-partner authenticated reads.
+- Derived cycle estimates remain explicitly labelled as estimates; exact dates are never exposed.
+
+## Retention and backup limitations
+
+- Telegram replay hashes: purge after 24 hours.
+- Telegram rate-limit counters: purge after 7 days.
+- Application session registry rows: purge after 30 days; account deletion removes the user's rows immediately.
+- Sent notification outbox rows: purge after 30 days.
+- Failed/dead outbox rows: purge after 90 days.
+- Consent history remains for the lifetime of the account and is deleted with that account.
+- `purge_expired_operational_data()` is service-role-only. A trusted daily scheduler must invoke it; no scheduler is configured by the repository migration itself.
+- Provider-managed database backups and platform logs are outside the SQL deletion transaction. Deleted records may remain in encrypted backups until the provider's configured backup-retention period expires. Set and document the actual retention window in the deployed Supabase project before launch.
+- Platform/hosting logs must not contain diary text, cycle data, auth tokens or full request bodies. Configure log retention in each provider; this cannot be enforced by this SQL migration.
+
+This document is an engineering privacy baseline, not legal advice or a completed privacy compliance assessment.
 
 ## Operational restrictions
 
