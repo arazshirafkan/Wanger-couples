@@ -42,7 +42,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 </style>
 </head>
 <body>
-<main id="app"></main>
+<main id="app" role="main" aria-live="polite"></main>
 <nav aria-label="Main navigation"><div class="bar" id="bar" role="tablist" aria-label="Couple sections"></div><button class="fab" id="fab" type="button" aria-label="Add item"></button></nav>
 <script src="./data.js"></script>
 <script>
@@ -104,7 +104,7 @@ function localizeDOM(root=document){
     }
   });
 }
-function toast(t){const e=document.createElement("div");e.className="toast";e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),2200)}
+function toast(t){const e=document.createElement("div");e.className="toast";e.setAttribute("role","status");e.setAttribute("aria-live","polite");e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),2200)}
 const SB_URL="https://solxcwqrlwixgrchcety.supabase.co";
 const SB_KEY="sb_publishable_BiwYOaSeJttrSHree0LDtg_xE9YlTAZ";
 const AUTH_URL=SB_URL+"/functions/v1/tg-auth";
@@ -306,7 +306,7 @@ function sheet(html,onSave,saveLabel){
   };
   return s;
 }
-function pick(root,sel){root.querySelectorAll(sel).forEach(el=>el.onclick=()=>{root.querySelectorAll(sel).forEach(x=>x.classList.remove("on"));el.classList.add("on")})}
+function pick(root,sel){root.querySelectorAll(sel).forEach(el=>{el.setAttribute("role","button");el.tabIndex=0;const activate=()=>{root.querySelectorAll(sel).forEach(x=>x.classList.remove("on"));el.classList.add("on")};el.onclick=activate;el.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();activate()}}})}
 const sel=(root,sel)=>{const e=root.querySelector(sel+".on");return e?e.dataset.v:""};
 
 function home(){
@@ -362,7 +362,7 @@ function render(){
   wire();
 }
 function wire(){
-  document.querySelectorAll("#bar button").forEach(b=>b.onclick=()=>{tab=b.dataset.t;render()});
+  document.querySelectorAll("#bar button").forEach(b=>{b.setAttribute("role","tab");b.setAttribute("aria-selected",String(b.dataset.t===tab));b.onclick=()=>{tab=b.dataset.t;render()}});
   const retry=$("#retry");if(retry)retry.onclick=async()=>{retry.disabled=true;syncError="";isLoading=true;render();try{await load()}catch(e){syncError="Data could not be loaded. Check the connection and retry."}finally{isLoading=false;render()}};
   $("#fab").onclick=()=>{if(tab==="events")addEvent();else if(tab==="diary"||tab==="home")addDiary();else{tab="home";render()}};
   const g=id=>document.getElementById(id);
@@ -375,10 +375,10 @@ function wire(){
     g("share").onclick=async()=>{const m=document.querySelector("#mg .m.on");if(!m)return toast("Pick a mood first");
       const ac=document.querySelector("#ag .chip.on"),saveButton=g("share");saveButton.disabled=true;saveButton.textContent="Saving…";
       const saved=await put("status",me,{emoji:m.dataset.e,label:m.dataset.v,act:ac?ac.dataset.v:"",note:g("nt").value.trim(),share:g("mshare").checked});if(saved){tab="home";render()}else{saveButton.disabled=false;saveButton.textContent="Save Status"}}}
-  if(tab==="events")document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{evTab=b.dataset.t;render()});
+  if(tab==="events")document.querySelectorAll(".tabs button").forEach(b=>{b.setAttribute("role","tab");b.setAttribute("aria-selected",String(b.dataset.t===evTab));b.onclick=()=>{evTab=b.dataset.t;render()}});
   if(tab==="diary"){
     const q=g("q");q.oninput=()=>{window._q=q.value;const p=q.selectionStart;render2()};
-    document.querySelectorAll("[data-c]").forEach(c=>c.onclick=()=>{window._cf=c.dataset.c;render()});
+    document.querySelectorAll("[data-c]").forEach(c=>{c.setAttribute("role","button");c.tabIndex=0;c.onclick=()=>{window._cf=c.dataset.c;render()};c.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();c.click()}}});
   }
 }
 function render2(){const a=$("#app"),q=$("#q"),p=q.selectionStart;a.innerHTML=diary();wire();const n=$("#q");n.focus();n.setSelectionRange(p,p)}
