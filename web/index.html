@@ -354,11 +354,12 @@ function cycleSheet(){
     return await put("cycle",me,{start:st,len:+s.querySelector("#ln").value||28,share:s.querySelector("#sh").checked})});
 }
 function settings(){
-  const since=(S.meta.find(x=>x.id==="couple")||{}).since||"";
-  const s=sheet('<h3>Settings</h3><div class="mute">Together since</div><input id="sn" type="date" value="'+esc(since)+'"><div class="mute">Theme</div><div id="th"><span class="chip" data-v="">System</span><span class="chip" data-v="light">Light</span><span class="chip" data-v="dark">Dark</span></div><div class="mute" style="margin-top:8px">Privacy, relationship and account controls</div><button class="btn ghost" id="privacy" style="margin-top:8px">Privacy & sharing</button><button class="btn ghost" id="relationship" style="margin-top:8px">Relationship & invitations</button><button class="btn ghost" id="export" style="margin-top:8px">Export my data</button><button class="btn ghost" id="delete" style="margin-top:8px;color:#b42318">Delete my account</button>',async s=>{
-    const v=s.querySelector("#sn").value;
-    const saved=await put("meta","couple",{since:v});
-    if(!saved)return false;
+  const since=(S.meta.find(x=>x.id==="couple")||{}).since||"",prefs=profilePrefs();
+  const s=sheet('<h3>Settings</h3><div class="mute">Together since</div><input id="sn" type="date" value="'+esc(since)+'"><label class="mute" for="locale">Language</label><select id="locale"><option value="fa" '+(prefs.locale==="fa"?"selected":"")+'>فارسی</option><option value="en" '+(prefs.locale==="en"?"selected":"")+'>English</option></select><label class="mute" for="timezone">Timezone (IANA)</label><input id="timezone" maxlength="80" value="'+esc(prefs.tz||Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC")+'" placeholder="Europe/Paris"><div class="mute">Use a timezone such as Europe/Paris or Asia/Tehran.</div><div class="mute">Theme</div><div id="th"><span class="chip" data-v="">System</span><span class="chip" data-v="light">Light</span><span class="chip" data-v="dark">Dark</span></div><div class="mute" style="margin-top:8px">Privacy, relationship and account controls</div><button class="btn ghost" id="privacy" style="margin-top:8px">Privacy & sharing</button><button class="btn ghost" id="relationship" style="margin-top:8px">Relationship & invitations</button><button class="btn ghost" id="export" style="margin-top:8px">Export my data</button><button class="btn ghost" id="delete" style="margin-top:8px;color:#b42318">Delete my account</button>',async s=>{
+    const tz=s.querySelector("#timezone").value.trim(),locale=s.querySelector("#locale").value,v=s.querySelector("#sn").value;
+    try{new Intl.DateTimeFormat("en",{timeZone:tz}).format(new Date())}catch(_){toast("Enter a valid IANA timezone.");return false}
+    try{await WangerData.save(sb,me,coupleId,"settings",{since:v,tz,locale});await load();render();toast("Preferences saved.");}
+    catch(error){toast(error.message==="invalid_timezone"?"Enter a valid IANA timezone.":"Could not save preferences.");return false}
     const t=sel(s,"#th .chip");
     if(t!==undefined&&s.querySelector("#th .on")){
       t?localStorage.setItem("wanger-theme",t):localStorage.removeItem("wanger-theme");
