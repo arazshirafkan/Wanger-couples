@@ -12,7 +12,7 @@ Wanger Couples handles intimate relationship content. Private-by-default behavio
 - Mood updates.
 - Events.
 - Cycle records and derived partner-facing cycle information.
-- Daily question prompts and answers.
+- Daily question prompts and answers. Each partner's daily answer is private until both active partners have submitted.
 - Sharing-consent records.
 - Notification delivery metadata.
 - Authentication replay/rate-limit metadata.
@@ -34,6 +34,14 @@ Some of these categories can be highly sensitive. Do not populate production wit
 - Shared events remain available to a remaining active partner; ownership is nulled by the profile foreign key.
 - Account deletion removes profile photo objects before deleting the Auth user. A retry is safe after partial storage cleanup.
 - Service-role access is restricted to trusted server-side code.
+
+## Daily question privacy (Phase 4)
+
+- Daily question content is shared, but each answer is private by default.
+- A user can submit only one answer for the couple-local question/day. The database enforces this independently of the browser UI.
+- The first answer is not returned to the other partner. Both answers become visible only after both active members have answered.
+- The couple uses one explicit IANA timezone to define the daily question date and reminder schedule; both partners see the same question/day.
+- The daily-question scheduler writes only a deduplicated outbox item per active member. It does not send Telegram messages; Phase 5 delivery will handle that boundary.
 
 ## Phase 2 user-facing controls
 
