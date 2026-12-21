@@ -67,7 +67,7 @@
       return state;
     }
     const [eventsR,diaryR,moodsR,cycleR,consentsR,partnerCycleR,historyR,missYouR]=await Promise.all([
-      client.from("events").select("id,title,event_date,icon,created_by,created_at")
+      client.from("events").select("id,title,event_date,icon,event_type,created_by,created_at")
         .eq("couple_id",state.coupleId).order("event_date",{ascending:true}),
       client.from("diary_entries").select("id,title,body,category,mood,visibility,author_id,created_at")
         .eq("couple_id",state.coupleId).order("created_at",{ascending:false}),
