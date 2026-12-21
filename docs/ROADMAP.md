@@ -83,10 +83,10 @@ Telegram Bot API `sendMessage` has no idempotency key. A crash after Telegram ac
 
 ## Cross-phase integration and release gates
 
-- [ ] Reconcile the Phase 3 → Phase 4 branch history. The current Phase 4 branch was created from Phase 2, so simply changing its PR base to Phase 3 creates a diverged/conflicted comparison. Preserve both feature sets in an integration branch and rerun CI before merging.
+- [x] Reconcile the Phase 3 → Phase 4 branch history in integration branch `phase-3-4-integration` (PR #8); both push and pull-request CI passed. The original Phase 4 PR remains a historical Draft and is not the integration path.
 - [ ] Revalidate the complete migration chain in timestamp order on a clean disposable database.
-- [ ] Review every PR diff and confirm the final dependency chain before merging.
+- [ ] Review the integrated Phase 3–6 PR chain (#8, #9, and the Phase 6 integration PR) and confirm each base/head dependency before merging. Phase 5 integration PR #9 still requires combined CI verification.
 - [ ] Verify all required secrets exist in protected environments; never copy secret values into GitHub files or logs.
-- [ ] Only after all acceptance gates pass: make the repository private, protect `main`, merge PRs in order, and approve a staged release.
+- [ ] Only after all acceptance gates pass: make the repository private, protect `main`, merge PRs in order, and approve a staged release. No PR is merged and no live environment is deployed by this integration work.
 
 A phase is release-complete only when implementation, automated tests, documentation and its external acceptance criteria are all satisfied. CI success alone is not production approval.
