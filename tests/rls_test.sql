@@ -244,6 +244,7 @@ begin
   -- Both partners' grants must be revoked so consent cannot silently revive after rejoining.
   perform t.as_user(b); perform public.set_consent(ab,'notification_details',true);
   perform t.as_user(a); perform public.leave_my_couple();
+  perform t.as_admin();
   perform t.ok(t.n('select 1 from public.sharing_consents where couple_id='''||ab||''' and granted')=0, 'all couple consents revoked on separation');
   perform t.ok(t.n('select 1 from public.sharing_consent_events where user_id='''||b||''' and granted=false')>=1,
     'separation records revocation of the partner''s grants too');
