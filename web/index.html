@@ -90,6 +90,8 @@ async function load(){
   if(state.coupleId)S.meta.push({id:"couple",since:state.relationshipStartDate});
   syncError="";
 }
+window.addEventListener("online",async()=>{try{await load();render()}catch(e){syncError="Data could not be loaded. Check the connection and retry.";render()}});
+window.addEventListener("offline",()=>render());
 (async()=>{
   if(!TG){
     showGate("Open this app inside Telegram. Web access is disabled.");
@@ -283,13 +285,15 @@ function diary(){
 function render(){
   const a=$("#app"),f=document.activeElement;
   if(f&&f.id==="q")return;
-  a.innerHTML='<div class="card" style="border:1px solid var(--acc)"><b>Secure sign-in is active.</b><div class="mute">Data synchronization is not enabled yet. This is a temporary preview. Do not enter real or private information.</div></div>'+{home,status,events,diary}[tab]();
+  const banner=!navigator.onLine?'<div class="card"><b>Offline</b><div class="mute">Reconnect before saving changes.</div></div>':syncError?'<div class="card" style="border:1px solid var(--acc)"><b>Sync needs attention</b><div class="mute">'+esc(syncError)+'</div><button class="btn ghost" id="retry" style="margin-top:10px">Retry sync</button></div>':'<div class="card"><b>Securely connected</b><div class="mute">Your data is loaded from your private account.</div></div>';
+  a.innerHTML=banner+(!coupleId?'<div class="card"><b>Connect with your partner</b><div class="mute">Open the bot and use /invite to create your private couple space before saving shared features.</div></div>':"")+{home,status,events,diary}[tab]();
   $("#bar").innerHTML=[["home","🏠","Home"],["status","🙂","Status"],["events","🗓️","Events"],["diary","📖","Diary"]].map(x=>'<button class="'+(tab===x[0]?"on":"")+'" data-t="'+x[0]+'"><b>'+x[1]+'</b>'+x[2]+'</button>').join("");
   $("#fab").textContent={home:"📷",status:"💬",events:"🗓️",diary:"📖"}[tab];
   wire();
 }
 function wire(){
   document.querySelectorAll("#bar button").forEach(b=>b.onclick=()=>{tab=b.dataset.t;render()});
+  const retry=$("#retry");if(retry)retry.onclick=async()=>{retry.disabled=true;syncError="";try{await load();render()}catch(e){syncError="Data could not be loaded. Check the connection and retry.";render()}};
   $("#fab").onclick=()=>{if(tab==="events")addEvent();else if(tab==="diary"||tab==="home")addDiary();else{tab="home";render()}};
   const g=id=>document.getElementById(id);
   if(g("cfg"))g("cfg").onclick=settings;
@@ -328,18 +332,16 @@ function cycleSheet(){
 function settings(){
   const since=(S.meta.find(x=>x.id==="couple")||{}).since||"";
   sheet('<h3>Settings</h3><div class="mute">Together since</div><input id="sn" type="date" value="'+esc(since)+'"><div class="mute">Theme</div><div id="th"><span class="chip" data-v="">System</span><span class="chip" data-v="light">Light</span><span class="chip" data-v="dark">Dark</span></div><div class="mute" style="margin-top:8px">Your partner joins by opening this same page link.</div>',async s=>{
-    const v=s.querySelector("#sn").value;if(v)await put("meta","couple",{since:v});
-    const t=sel(s,"#th .chip");if(t!==undefined&&s.querySelector("#th .on")){t?document.documentElement.dataset.theme=t:delete document.documentElement.dataset.theme}});
+    const v=s.querySelector("#sn").value;if(v){const saved=await put("meta","couple",{since:v});if(!saved)return false}
+    const t=sel(s,"#th .chip");if(t!==undefined&&s.querySelector("#th .on")){t?localStorage.setItem("wanger-theme",t):localStorage.removeItem("wanger-theme");t?document.documentElement.dataset.theme=t:delete document.documentElement.dataset.theme}});
   document.querySelectorAll("#th .chip").forEach(c=>c.onclick=()=>{document.querySelectorAll("#th .chip").forEach(x=>x.classList.remove("on"));c.classList.add("on")});
 }
 function profileSheet(){
-  const m=S.meta.find(x=>x.id==="u"+me)||{};let photo=m.photo||"";
-  const s=sheet('<h3>My profile</h3><div class="row" style="margin-bottom:8px"><div id="pv">'+av(me,72)+'</div><label class="chip" style="margin:0">Change photo<input id="pf" type="file" accept="image/*" hidden></label></div><div class="mute">Name</div><input id="pn" value="'+esc(m.name||"")+'"><div class="mute">Nickname your partner sees</div><input id="nk" value="'+esc(m.nick||"")+'"><div class="mute">Birthday</div><input id="bd" type="date" value="'+esc(m.bday||"")+'">',async s=>{
+  const m=S.meta.find(x=>x.id==="u"+me)||{};
+  const s=sheet('<h3>My profile</h3><div class="row" style="margin-bottom:8px">'+av(me,72)+'<span class="mute">Profile photo upload is planned for Phase 2.</span></div><div class="mute">Name</div><input id="pn" value="'+esc(m.name||"")+'"><div class="mute">Nickname your partner sees</div><input id="nk" value="'+esc(m.nick||"")+'"><div class="mute">Birthday</div><input id="bd" type="date" value="'+esc(m.bday||"")+'">',async s=>{
     const nick=s.querySelector("#nk").value.trim(),name=s.querySelector("#pn").value.trim()||m.name||"Partner",bday=s.querySelector("#bd").value;
-    await put("meta","u"+me,{name,nick,bday,photo});
-    if(bday)await put("events","bday_"+me,{title:(nick||name)+"’s birthday",date:bday,icon:"🎂"});
+    return await put("meta","u"+me,{name,nick,bday});
   });
-  s.querySelector("#pf").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const c=document.createElement("canvas");c.width=c.height=160;const x=c.getContext("2d"),k=Math.max(160/im.width,160/im.height),w=im.width*k,h=im.height*k;x.drawImage(im,(160-w)/2,(160-h)/2,w,h);photo=c.toDataURL("image/jpeg",.8);s.querySelector("#pv").innerHTML='<img src="'+photo+'" style="width:72px;height:72px;border-radius:50%;object-fit:cover" alt="">'};im.src=r.result};r.readAsDataURL(f)};
 }
 </script>
 </body>
