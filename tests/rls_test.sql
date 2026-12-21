@@ -244,6 +244,9 @@ begin
     'deleting one former partner does not erase the other partner relationship history');
   perform t.ok((select count(*) from public.couple_members where couple_id=cd and user_id=d)=1,
     'the remaining former member retains their relationship history');
+  perform t.as_user(d);
+  perform t.ok(jsonb_array_length(public.get_my_relationship_history())=2,
+    'relationship export preserves the former member join and leave events');
 
   -- Leaving keeps ownership; deleting the account purges private data only.
   -- Both partners' grants must be revoked so consent cannot silently revive after rejoining.
@@ -256,6 +259,10 @@ begin
   perform t.ok(t.n('select 1 from public.sharing_consents where couple_id='''||ab||''' and granted')=0, 'all couple consents revoked on separation');
   perform t.ok(t.n('select 1 from public.sharing_consent_events where user_id='''||b||''' and granted=false')>=1,
     'separation records revocation of the partner''s grants too');
+  perform t.as_user(a);
+  perform t.ok(jsonb_array_length(public.get_my_relationship_history())=2,
+    'leaver can export both their join and leave events');
+  perform t.as_admin();
   perform t.as_user(b);
   perform t.ok(t.n('select 1 from storage.objects where name like ''%/avatar.webp''')=0,
     'partner loses profile photo access after separation');
