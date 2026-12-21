@@ -76,3 +76,7 @@ The container runs as a non-root user. These commands check packaging and syntax
 ## Branch workflow
 
 Make changes on feature branches, review the diff, run automated tests against disposable infrastructure, and merge into `main` only after all acceptance criteria pass. Protect `main` with required CI checks and disallow force-push/deletion. Never apply unreviewed migrations to production.
+
+## Notifications (Phase 5)
+
+Daily-question reminders are queued by the Phase 4 scheduler and delivered by the trusted bot outbox worker. Per-user quiet hours and notification opt-in are configurable in the Mini App. Apply the Phase 5 migration after Phase 4 and deploy the bot with both `bot.py` and `notifications.py`. See [Deployment](docs/DEPLOYMENT.md) for staging checks and operational limits.

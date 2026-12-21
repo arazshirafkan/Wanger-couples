@@ -15,7 +15,7 @@ declare a uuid:='a0000000-0000-0000-0000-00000000000a'; b uuid:='a0000000-0000-0
   c uuid:='a0000000-0000-0000-0000-00000000000c'; d uuid:='a0000000-0000-0000-0000-00000000000d'; e uuid:='a0000000-0000-0000-0000-00000000000e';
   f uuid:='a0000000-0000-0000-0000-00000000000f'; g uuid:='a0000000-0000-0000-0000-000000000010'; h uuid:='a0000000-0000-0000-0000-000000000011';
   ab uuid; cd uuid; s uuid:=gen_random_uuid(); p uuid:=gen_random_uuid();
-  session_event jsonb; app_session_id uuid:=gen_random_uuid(); inv uuid;
+  session_event jsonb; app_session_id uuid:=gen_random_uuid(); inv uuid; claim_token uuid;
 begin
   perform t.as_admin();
   insert into auth.users(id,email) select x,x||'@x' from unnest(array[a,b,c,d,e,f,g,h]) x;
@@ -230,15 +230,31 @@ begin
   perform t.as_admin();
   perform t.ok(public.ensure_daily_question(ab,'2026-01-01 07:30:00+00'::timestamptz)='2026-01-01'::date,
     'changing the shared timezone recalculates the couple-local day');
-  -- Outbox: dedupe, retry/backoff, dead letter
+  -- Outbox: dedupe, leased claims, retry/backoff and dead letters.
   perform t.as_admin(); insert into public.notifications_outbox(user_id,kind,dedupe_key,max_attempts) values(a,'q','k1',2);
   perform t.fails('insert into public.notifications_outbox(user_id,kind,dedupe_key) values('''||a||''',''q'',''k1'')');
   perform t.ok((select count(*) from public.claim_notifications(5))=1, 'outbox claim');
-  perform public.complete_notification((select id from public.notifications_outbox where dedupe_key='k1'),false,'boom');
+  select lock_token into claim_token from public.notifications_outbox where dedupe_key='k1';
+  perform t.fails('select public.complete_notification('''||(select id::text from public.notifications_outbox where dedupe_key='k1')||''','''||gen_random_uuid()||''',''sent'')');
+  perform public.complete_notification((select id from public.notifications_outbox where dedupe_key='k1'),claim_token,'failed','test_error');
   perform t.ok((select status from public.notifications_outbox where dedupe_key='k1')='failed', 'first failure scheduled for retry');
   update public.notifications_outbox set next_attempt_at=now() where dedupe_key='k1';
-  perform public.claim_notifications(5); perform public.complete_notification((select id from public.notifications_outbox where dedupe_key='k1'),false,'boom');
+  perform public.claim_notifications(5);
+  select lock_token into claim_token from public.notifications_outbox where dedupe_key='k1';
+  perform public.complete_notification((select id from public.notifications_outbox where dedupe_key='k1'),claim_token,'failed','test_error');
   perform t.ok((select status from public.notifications_outbox where dedupe_key='k1')='dead', 'dead after max attempts');
+
+  -- User-owned quiet-hour and notification-kind preferences are private.
+  perform t.as_user(a);
+  perform public.set_my_notification_preferences('Europe/Paris',time '22:00',time '08:00',array['daily_question']);
+  perform t.ok(public.get_my_notification_preferences()->>'timezone'='Europe/Paris',
+    'user can save their own notification timezone');
+  perform t.ok(public.get_my_notification_preferences()->'enabled_kinds' ? 'daily_question',
+    'user can enable daily question notifications');
+  perform t.fails('select public.set_my_notification_preferences(''UTC'',time ''22:00'',time ''08:00'',array[''unknown''])');
+  perform t.as_user(b);
+  perform t.ok(public.get_my_notification_preferences()->>'timezone'='UTC',
+    'notification preferences are isolated per user');
   -- Scheduler is tested after the generic outbox claim assertions above.
   perform t.as_admin();
   perform t.ok(public.enqueue_due_daily_questions('2030-01-01 10:00:00+00'::timestamptz)=2,

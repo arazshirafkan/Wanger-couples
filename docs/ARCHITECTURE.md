@@ -71,3 +71,12 @@ This document describes the implementation through `phase-2-privacy-lifecycle`. 
 ## Environments
 
 Use separate Supabase projects for disposable CI/development and production. Never use production data in tests. Production migrations require a reviewed release process and a tested backup/restore path.
+
+## Phase 5 notification delivery
+
+- The trusted Telegram bot process runs a bounded outbox worker using its server-only Supabase service key. It claims rows with PostgreSQL `FOR UPDATE SKIP LOCKED`; each claim receives a fresh lease token.
+- A worker can complete or defer only the row and lease token it claimed. Stale leases can be reclaimed after five minutes. Retryable failures use capped exponential backoff; Telegram rate-limit responses honor the supplied retry delay; permanent Telegram errors move directly to the dead-letter state.
+- Per-user notification preferences store an IANA timezone, quiet-hours interval and enabled notification kinds. Quiet-hour deferrals do not consume a delivery attempt. Equal quiet-hours start/end values disable the quiet window.
+- The daily-question adapter rechecks current membership, couple enablement and the user's answer before sending. It sends only the question prompt, never either partner's answer.
+- Dead-letter counts are emitted as operational log events. Configure the bot host's log alerting on `notification_dead_letters_present`; no external alert provider is assumed to exist.
+- Telegram's sendMessage API has no idempotency key. A process crash after Telegram accepts a message but before the database acknowledgement can still cause a duplicate after lease expiry. The database lease prevents concurrent stale workers from overwriting newer claims, but cannot provide mathematically exactly-once delivery.

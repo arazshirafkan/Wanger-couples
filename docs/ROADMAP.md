@@ -64,15 +64,23 @@ Phase 1 code and database tests are implemented on `phase-1-persistence`. Phase 
 - [x] PostgreSQL two-user RLS/domain tests and frontend adapter tests.
 - [ ] Deploy Phase 4 migration to disposable Supabase and test schedule/answer behavior with two disposable Telegram accounts.
 - [ ] Configure GitHub Actions Supabase secrets and verify a scheduled/manual daily-question enqueue run.
-- [ ] Telegram delivery remains Phase 5 work; Phase 4 queues reminders but does not deliver messages.
+- [x] Telegram delivery is implemented in Phase 5; Phase 4 remains the enqueue-only scheduler.
 
 ## Phase 5 — Notifications
 
-- [ ] Outbox worker.
-- [ ] Telegram delivery adapter.
-- [ ] Idempotency and retry/backoff tests.
-- [ ] Quiet hours and per-category notification preferences.
-- [ ] Dead-letter monitoring and operational alerts.
+- [x] Trusted Telegram outbox worker running alongside the bot process.
+- [x] Telegram delivery adapter for daily-question reminders.
+- [x] Fresh lease tokens, stale-lease recovery and stale-worker completion protection.
+- [x] Bounded exponential retry/backoff, Telegram RetryAfter support and permanent-error dead lettering.
+- [x] Per-user IANA timezone, quiet hours and enabled notification-kind preferences.
+- [x] Mini App controls for personal quiet hours and daily-question notification opt-in.
+- [x] Worker rechecks active membership, question enablement and answer state before delivery.
+- [x] Dead-letter count log events and operational alert instructions.
+- [x] Unit tests for overnight quiet hours, boundaries and DST transition.
+- [ ] Run disposable two-user Telegram acceptance tests and verify bot-host log alerts.
+- [ ] Confirm delivery behavior on the actual bot host before production enablement.
+
+Telegram Bot API does not provide an idempotency key for sendMessage. A crash after Telegram accepts a message but before the outbox acknowledgement can still cause a duplicate; the worker uses leased claims and stale-worker protection but does not promise exactly-once delivery.
 
 ## Phase 6 — Release readiness
 
