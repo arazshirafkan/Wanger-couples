@@ -261,7 +261,7 @@ function status(){
   '<div class="moods" id="mg">'+MOODS.map(x=>'<div class="m'+(m.label===x[1]?" on":"")+'" data-v="'+x[1]+'" data-e="'+x[0]+'">'+x[0]+'</div>').join("")+'</div>'+
   '<h3>Activity</h3><div id="ag">'+ACTS.map(a=>'<span class="chip'+(m.act===a?" on":"")+'" data-v="'+a+'">'+a+'</span>').join("")+'</div>'+
   '<h3 style="margin-top:8px">Note for your partner</h3><textarea id="nt" placeholder="Write something sweet…" style="min-height:70px">'+esc(m.note||"")+'</textarea>'+
-  '<label class="row"><input id="mshare" type="checkbox" style="width:auto" '+(moodShared?"checked":"")+'> Allow my partner to see my mood and note</label><div class="mute">Off by default. You can revoke this any time.</div>'+
+  '<label class="row"><input id="mshare" type="checkbox" style="width:auto" '+(moodShared?"checked":"")+'> Allow my partner to see my mood and note</label><div class="mute">'+(moodShared?"Your partner can read this while sharing is enabled. You can revoke it any time.":"Off by default. Enable sharing only when you want your partner to see it.")+'</div>'+
   '<button class="btn" id="share">Save Status</button>';
 }
 function events(){
