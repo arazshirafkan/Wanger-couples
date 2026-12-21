@@ -83,7 +83,39 @@ const FA_TEXT={
   "No events yet.":"هنوز رویدادی ثبت نشده است.","No diaries yet.":"هنوز خاطره‌ای ثبت نشده است.",
   "Search memories…":"جست‌وجو در خاطرات…","All":"همه","Save":"ذخیره","Close":"بستن",
   "Your miss-you signal is sent.":"پیام دلتنگی فرستاده شد.","Signal saved.":"ثبت شد.",
-  "Preferences saved.":"تنظیمات ذخیره شد.","Enter a valid IANA timezone.":"یک منطقه زمانی معتبر IANA وارد کن."
+  "Preferences saved.":"تنظیمات ذخیره شد.","Enter a valid IANA timezone.":"یک منطقه زمانی معتبر IANA وارد کن.",
+  "days":"روز","Silver":"نقره‌ای","Rose gold":"رزگلد","Gold":"طلایی","ring":"نشان",
+  "When did your story start?":"داستان رابطه‌تان از چه روزی شروع شد؟",
+  "Set the date in Settings to count your days together.":"برای شمارش روزهای رابطه، تاریخ را در تنظیمات ثبت کن.",
+  "Your partner has not shared a status yet.":"شریک عاطفی‌ات هنوز حالش را به اشتراک نگذاشته است.",
+  "Share the link so they can join. Then open the Status tab.":"لینک دعوت را بفرست تا عضو شود؛ سپس بخش حال من را باز کند.",
+  "One little signal each day, no pressure to reply.":"هر روز یک پیام کوچک؛ هیچ اجباری برای پاسخ نیست.",
+  "Log my period":"ثبت شروع قاعدگی","Estimated day ":"روز تخمینی ",
+  "Approximate phase only. Your partner controls sharing; exact dates are never exposed.":"این فقط یک تخمین است. اشتراک‌گذاری دست خودت است و تاریخ دقیق نمایش داده نمی‌شود.",
+  "Pick a mood":"یک حس انتخاب کن","Allow my partner to see my mood updates and notes":"اجازه می‌دهم شریکم حال و یادداشت‌هایم را ببیند",
+  "No events yet.":"هنوز رویدادی ثبت نشده است.","Tap ＋ to add a birthday or anniversary.":"برای افزودن تولد یا سالگرد، دکمه + را بزن.",
+  "DAYS":"روز","No diaries yet.":"هنوز خاطره‌ای ثبت نشده است.","Add one to start sharing!":"برای شروع، یک خاطره اضافه کن.",
+  "Connecting to your secure account.":"در حال اتصال به حساب امن تو.","Offline":"بدون اتصال",
+  "Reconnect before saving changes.":"برای ذخیره تغییرات دوباره متصل شو.","Sync needs attention":"همگام‌سازی نیاز به بررسی دارد",
+  "Retry sync":"تلاش دوباره برای همگام‌سازی","Cycle length (days)":"طول چرخه (روز)",
+  "First day of your last period":"روز اول آخرین قاعدگی","Share estimated cycle phase with my partner":"اشتراک‌گذاری مرحله تخمینی چرخه با شریکم",
+  "Exact dates stay private. Sharing is optional and revocable.":"تاریخ‌های دقیق خصوصی می‌مانند. اشتراک‌گذاری اختیاری و قابل لغو است.",
+  "No consent changes recorded yet.":"هنوز تغییری در رضایت‌نامه ثبت نشده است.",
+  "Pending invitation":"دعوت در انتظار","Revoke":"لغو","Active relationship":"رابطه فعال",
+  "Invitations":"دعوت‌ها","Leave this couple":"ترک این رابطه","Leave this couple?":"این رابطه را ترک می‌کنی؟",
+  "Type LEAVE to confirm.":"برای تأیید، LEAVE را وارد کن.","Delete my account permanently":"حذف دائمی حساب",
+  "Type DELETE to confirm. Export your data first if you need a copy.":"برای تأیید DELETE را وارد کن. اگر به نسخه‌ای از اطلاعات نیاز داری، ابتدا خروجی بگیر.",
+  "My profile":"پروفایل من","Your photo is stored privately and visible only to you and your active partner.":"عکس تو خصوصی ذخیره می‌شود و فقط خودت و شریک فعلی‌ات می‌توانید آن را ببینید.",
+  "Change profile photo":"تغییر عکس پروفایل","JPEG, PNG or WebP. Maximum 5 MB.":"فرمت JPEG، PNG یا WebP؛ حداکثر ۵ مگابایت.",
+  "Remove profile photo":"حذف عکس پروفایل","Name":"نام","Nickname your partner sees":"نامی که شریکت می‌بیند",
+  "Birthday":"تولد","NOTE FROM":"پیام از طرف ","just now":"همین الان","min ago":"دقیقه پیش",
+  "h ago":"ساعت پیش","days ago":"روز پیش","No events this week":"این هفته رویدادی ندارید",
+  "Nothing here yet.":"هنوز چیزی اینجا نیست.","Add one to start sharing!":"برای شروع، یک مورد اضافه کن.",
+  "Search memories…":"جست‌وجو در خاطرات…","Title your memory…":"برای خاطره‌ات عنوانی بنویس…",
+  "Dear diary, today was wonderful because…":"دفتر خاطرات عزیز، امروز عالی بود چون…",
+  "Write something sweet…":"چیزی محبت‌آمیز بنویس…","Save securely.":"ذخیره امن",
+  "Pick a mood first":"اول یک حس انتخاب کن","Add a title and date":"عنوان و تاریخ را وارد کن",
+  "Add a title and some text":"عنوان و متن خاطره را وارد کن","Your change was saved, but the latest data could not be refreshed. Use Retry sync.":"تغییر ذخیره شد، اما اطلاعات تازه دریافت نشد. دوباره همگام‌سازی کن."
 };
 function localizeDOM(root=document){
   const locale=profilePrefs().locale||"fa";
@@ -104,7 +136,7 @@ function localizeDOM(root=document){
     }
   });
 }
-function toast(t){const e=document.createElement("div");e.className="toast";e.setAttribute("role","status");e.setAttribute("aria-live","polite");e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),2200)}
+function toast(t){const e=document.createElement("div");e.className="toast";e.setAttribute("role","status");e.setAttribute("aria-live","polite");e.textContent=(profilePrefs().locale||"fa")==="fa"?(FA_TEXT[t]||t):t;document.body.appendChild(e);setTimeout(()=>e.remove(),2200)}
 const SB_URL="https://solxcwqrlwixgrchcety.supabase.co";
 const SB_KEY="sb_publishable_BiwYOaSeJttrSHree0LDtg_xE9YlTAZ";
 const AUTH_URL=SB_URL+"/functions/v1/tg-auth";
