@@ -151,3 +151,16 @@ test("daily miss-you action uses the authenticated RPC without sending partner c
   assert.deepEqual(calls, [{ name: "send_miss_you", args: undefined }]);
   assert.equal(result[0].sent_today, true);
 });
+
+
+test("settings use one validated server-side preferences RPC", async () => {
+  const calls = [];
+  const client = { rpc(name, args) { calls.push({ name, args }); return Promise.resolve({ data: null, error: null }); } };
+  await data.save(client, "user-a", null, "settings", {
+    tz: "Europe/Paris", locale: "fa", since: null
+  });
+  assert.deepEqual(calls, [{
+    name: "update_my_preferences",
+    args: { p_timezone: "Europe/Paris", p_locale: "fa", p_relationship_start_date: null }
+  }]);
+});
