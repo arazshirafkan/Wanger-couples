@@ -84,14 +84,14 @@ returns trigger
 language plpgsql
 security definer
 set search_path=''
-as $
+as $$
 begin
   if tg_op='DELETE' or (old.left_at is null and new.left_at is not null) then
     delete from public.miss_you_signals where couple_id=old.couple_id;
   end if;
   return new;
 end
-$;
+$$;
 drop trigger if exists clear_miss_you_after_separation on public.couple_members;
 create trigger clear_miss_you_after_separation
 after update of left_at on public.couple_members
@@ -107,7 +107,7 @@ create or replace function public.reject_future_cycle_record()
 returns trigger
 language plpgsql
 set search_path=''
-as $
+as $$
 declare zone_name text;
 begin
   select coalesce(p.tz,'UTC') into zone_name
@@ -117,7 +117,7 @@ begin
   end if;
   return new;
 end
-$;
+$$;
 revoke all on function public.reject_future_cycle_record() from public,anon,authenticated;
 
 create or replace function public.update_my_preferences(
