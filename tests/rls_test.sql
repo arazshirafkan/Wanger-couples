@@ -13,12 +13,13 @@ grant execute on all functions in schema t to anon, authenticated, service_role;
 do $$
 declare a uuid:='a0000000-0000-0000-0000-00000000000a'; b uuid:='a0000000-0000-0000-0000-00000000000b';
   c uuid:='a0000000-0000-0000-0000-00000000000c'; d uuid:='a0000000-0000-0000-0000-00000000000d'; e uuid:='a0000000-0000-0000-0000-00000000000e';
+  f uuid:='a0000000-0000-0000-0000-00000000000f'; g uuid:='a0000000-0000-0000-0000-000000000010'; h uuid:='a0000000-0000-0000-0000-000000000011';
   ab uuid; cd uuid; s uuid:=gen_random_uuid(); p uuid:=gen_random_uuid();
   session_event jsonb; app_session_id uuid:=gen_random_uuid(); inv uuid;
 begin
   perform t.as_admin();
-  insert into auth.users(id,email) select x,x||'@x' from unnest(array[a,b,c,d,e]) x;
-  insert into public.profiles(id,tg_id,display_name) values(a,1,'A'),(b,2,'B'),(c,3,'C'),(d,4,'D'),(e,5,'E');
+  insert into auth.users(id,email) select x,x||'@x' from unnest(array[a,b,c,d,e,f,g,h]) x;
+  insert into public.profiles(id,tg_id,display_name) values(a,1,'A'),(b,2,'B'),(c,3,'C'),(d,4,'D'),(e,5,'E'),(f,6,'F'),(g,7,'G'),(h,8,'H');
   -- Telegram auth replay protection and persistent per-user rate limit.
   insert into public.telegram_auth_nonces(init_data_hash,tg_id,auth_date)
     values(repeat('a',64),1,now());
@@ -345,5 +346,30 @@ begin
   session_event := jsonb_set(session_event, '{claims,session_id}', to_jsonb(app_session_id::text));
   session_event := jsonb_set(session_event, '{user_id}', to_jsonb(b::text));
   perform t.fails(format('select public.app_session_token_hook(%L::jsonb)', session_event::text));
+  -- A former partner's old answer must never leak to a newly invited partner.
+  perform t.as_admin();
+  perform public.create_couple(f);
+  perform public.create_invitation(f,'h7');
+  perform public.join_couple(g,'h7');
+  insert into public.question_log(couple_id,day,question_id)
+    values((select couple_id from public.couple_members where user_id=f and left_at is null),current_date,1);
+  insert into public.answers(couple_id,day,user_id,body)
+    values((select couple_id from public.couple_members where user_id=f and left_at is null),current_date,g,'former partner answer');
+  perform public.leave_couple(g);
+  perform public.create_invitation(f,'h8');
+  perform public.join_couple(h,'h8');
+  perform t.as_user(f);
+  perform public.submit_daily_answer('current partner one');
+  perform t.ok(t.n('select 1 from public.answers')=1,
+    'current member sees only their own answer while the new partner has not answered');
+  perform t.as_user(h);
+  perform t.ok(t.n('select 1 from public.answers')=0,
+    'new partner cannot see a former partner answer or the first current answer');
+  perform public.submit_daily_answer('current partner two');
+  perform t.ok(t.n('select 1 from public.answers')=2,
+    'both current members see only their two answers after completion');
+  perform t.ok(t.n('select 1 from public.answers where body=''former partner answer''')=0,
+    'former partner answer stays hidden after current couple completion');
+  perform t.as_admin();
   raise notice 'ALL TESTS PASSED';
 end $$;
