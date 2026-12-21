@@ -359,6 +359,7 @@ function render(){
   const banner=isLoading?'<div class="card"><b>Loading your private data…</b><div class="mute">Connecting to your secure account.</div></div>':!navigator.onLine?'<div class="card"><b>Offline</b><div class="mute">Reconnect before saving changes.</div></div>':syncError?'<div class="card" style="border:1px solid var(--acc)"><b>Sync needs attention</b><div class="mute">'+esc(syncError)+'</div><button class="btn ghost" id="retry" style="margin-top:10px">Retry sync</button></div>':'<div class="card"><b>Securely connected</b><div class="mute">Your data is loaded from your private account.</div></div>';
   a.innerHTML=banner+(!coupleId?'<div class="card"><b>Connect with your partner</b><div class="mute">Open the bot and use /invite to create your private couple space before saving shared features.</div></div>':"")+{home,status,events,diary}[tab]();
   localizeDOM(a);\n  $("#bar").innerHTML=[["home","🏠","Home"],["status","🙂","Status"],["events","🗓️","Events"],["diary","📖","Diary"]].map(x=>'<button class="'+(tab===x[0]?"on":"")+'" data-t="'+x[0]+'"><b>'+x[1]+'</b>'+x[2]+'</button>').join("");
+  localizeDOM($("#bar"));
   $("#fab").textContent={home:"📷",status:"💬",events:"🗓️",diary:"📖"}[tab];
   wire();
 }
