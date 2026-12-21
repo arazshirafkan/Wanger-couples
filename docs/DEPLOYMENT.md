@@ -83,6 +83,11 @@ These are packaging/syntax checks, not proof of Telegram delivery or database in
 - [ ] Telegram authentication E2E passes.
 - [ ] Two-user invitation and couple flow passes.
 - [ ] Backup and restore rehearsal completed.
+- [ ] Phase 2 migration applied in disposable Supabase and Storage bucket policies verified.
+- [ ] `delete-account` deployed with JWT verification and correct `ALLOWED_ORIGIN`, `PROJECT_URL`, `SERVICE_ROLE_KEY`.
+- [ ] Consent, invitation revocation, leave, photo access and account deletion tested with two disposable users.
+- [ ] Daily trusted invocation of `purge_expired_operational_data()` configured.
+- [ ] Provider-managed backup and platform-log retention windows recorded and reviewed.
 - [ ] Logs and alerts checked for secret/PII leakage.
 - [ ] Rollback plan documented.
 - [ ] Production approval recorded.
