@@ -127,6 +127,7 @@ begin
 
   -- Consent history is owner-only and records effective state changes.
   perform t.as_user(a);
+  perform public.set_consent(ab,'mood',true);
   perform public.set_consent(ab,'mood',false);
   perform public.set_consent(ab,'mood',false);
   perform t.ok((select count(*) from public.sharing_consent_events
