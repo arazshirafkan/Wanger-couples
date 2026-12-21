@@ -22,7 +22,6 @@ test("diary mapping preserves private visibility and author ownership", () => {
   }]);
   assert.equal(mapped[0].visibility, "private");
   assert.equal(mapped[0].uid, "user-a");
-  assert.equal(mapped[0].type, "birthday");
   assert.equal(mapped[0].text, "Only me");
 });
 
@@ -33,6 +32,7 @@ test("event mapping uses database date and creator fields", () => {
   }]);
   assert.equal(mapped[0].date, "2026-12-21");
   assert.equal(mapped[0].uid, "user-a");
+  assert.equal(mapped[0].type, "birthday");
 });
 
 test("new diary writes default to private unless sharing is explicitly selected", async () => {
