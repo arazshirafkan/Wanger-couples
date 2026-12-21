@@ -57,7 +57,7 @@ This document describes the implementation through `phase-2-privacy-lifecycle`. 
 - Each couple has one IANA timezone, local reminder time and enable/disable preference. New couples inherit the creator's valid profile timezone; existing couples are backfilled from their earliest active member.
 - `ensure_daily_question` creates one stable question-log entry per couple-local calendar day. The question is shared by the couple, not independently randomized per partner.
 - `submit_daily_answer` accepts one non-empty answer per authenticated member/day. The database primary key prevents duplicates and the RPC rejects repeat submissions.
-- `get_daily_question` returns the caller's answer immediately but does not return the partner's answer until both current active members have answered. Existing RLS on `answers` independently keeps the first answer hidden.
+- `get_daily_question` returns the caller's answer immediately but does not return the partner's answer until both current active members have answered. RLS on `answers` independently enforces the same rule and filters out former members' answers if a couple later re-pairs.
 - `enqueue_due_daily_questions` inserts one deduplicated outbox row per active partner after the configured local reminder time. The GitHub Actions workflow invokes it every 15 minutes using server-side repository secrets.
 - The scheduler only enqueues reminders. Phase 5 will implement the outbox worker, Telegram delivery, retries and quiet-hour preferences.
 
