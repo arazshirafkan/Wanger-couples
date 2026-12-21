@@ -84,11 +84,20 @@ Telegram Bot API does not provide an idempotency key for sendMessage. A crash af
 
 ## Phase 6 — Release readiness
 
-- [ ] Browser E2E and two-user acceptance.
-- [ ] Security and privacy review.
-- [ ] Load/performance checks.
-- [ ] Backup/restore rehearsal.
-- [ ] Monitoring, incident and rollback procedures.
-- [ ] Small opt-in pilot followed by issue triage.
+- [x] Bot liveness/readiness endpoints and container health check.
+- [x] Static release preflight and optional protected-runtime environment validation.
+- [x] CI health endpoint tests and static preflight.
+- [x] Backup restore rehearsal script guarded for blank disposable targets.
+- [x] Staging performance inspection script.
+- [x] Monitoring signals, incident containment, rollback and pilot runbook.
+- [x] Security review checklist and explicit remaining release blockers.
+- [ ] Browser E2E and two-user Telegram/Supabase acceptance (deferred to final integrated test/debug pass).
+- [ ] External dependency/security audit and review of actual provider settings.
+- [ ] Execute restore rehearsal using a provider-generated backup in disposable infrastructure.
+- [ ] Run representative staging load tests and record measured latency/throughput.
+- [ ] Configure live alerts and verify incident/rollback drill.
+- [ ] Small opt-in pilot followed by issue triage after all blockers are signed off.
+
+Phase 6 tooling and runbooks are implemented. The phase is not release-approved until the deferred real-environment checks above are completed.
 
 A phase is complete only when its code, tests, documentation and acceptance criteria are all satisfied.

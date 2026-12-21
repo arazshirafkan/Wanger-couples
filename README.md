@@ -80,3 +80,7 @@ Make changes on feature branches, review the diff, run automated tests against d
 ## Notifications (Phase 5)
 
 Daily-question reminders are queued by the Phase 4 scheduler and delivered by the trusted bot outbox worker. Per-user quiet hours and notification opt-in are configurable in the Mini App. Apply the Phase 5 migration after Phase 4 and deploy the bot with both `bot.py` and `notifications.py`. See [Deployment](docs/DEPLOYMENT.md) for staging checks and operational limits.
+
+## Release readiness (Phase 6)
+
+The bot provides `/livez` and `/readyz` health checks; CI runs static release preflight and health tests. Backup/restore and performance inspection scripts are guarded for disposable/staging environments. See [Operations](docs/OPERATIONS.md) for alerting, incident response, rollback and the opt-in pilot gate. Real browser/two-user acceptance and provider-level backup/security checks remain deferred to the final integrated test pass.

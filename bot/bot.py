@@ -22,6 +22,7 @@ from telegram import (
 from telegram.ext import Application, CommandHandler, ContextTypes
 
 from notifications import NotificationDispatcher
+from health import HealthServer
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO"),
@@ -34,6 +35,8 @@ BOT_USERNAME = os.getenv("BOT_USERNAME", "").lstrip("@")
 APP_URL = os.environ["APP_URL"].rstrip("/")
 SUPABASE_URL = os.environ["SUPABASE_URL"]
 SUPABASE_SERVICE_KEY = os.environ["SUPABASE_SERVICE_KEY"]
+HEALTH_HOST = os.getenv("HEALTH_HOST", "0.0.0.0")
+HEALTH_PORT = int(os.getenv("HEALTH_PORT", "8080"))
 
 # This client is used only by the trusted bot process. Never copy its key to web/.
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_SERVICE_KEY)
@@ -238,6 +241,9 @@ async def notification_worker_job(context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def post_init(application: Application) -> None:
+    health = HealthServer()
+    await health.start(HEALTH_HOST, HEALTH_PORT)
+    application.bot_data["health_server"] = health
     application.bot_data["notification_dispatcher"] = NotificationDispatcher(supabase, APP_URL)
     if application.job_queue is None:
         raise RuntimeError("python-telegram-bot JobQueue extra is required for notification delivery")
@@ -250,6 +256,15 @@ async def post_init(application: Application) -> None:
             BotCommand("help", "راهنما"),
         ]
     )
+    health.set_ready(True)
+    logger.info("Bot readiness checks passed")
+
+
+async def post_shutdown(application: Application) -> None:
+    health = application.bot_data.get("health_server")
+    if health is not None:
+        health.set_ready(False)
+        await health.close()
 
 
 def main() -> None:
@@ -257,6 +272,7 @@ def main() -> None:
         Application.builder()
         .token(BOT_TOKEN)
         .post_init(post_init)
+        .post_shutdown(post_shutdown)
         .build()
     )
     application.add_handler(CommandHandler("start", start))

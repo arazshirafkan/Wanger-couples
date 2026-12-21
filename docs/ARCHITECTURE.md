@@ -80,3 +80,10 @@ Use separate Supabase projects for disposable CI/development and production. Nev
 - The daily-question adapter rechecks current membership, couple enablement and the user's answer before sending. It sends only the question prompt, never either partner's answer.
 - Dead-letter counts are emitted as operational log events. Configure the bot host's log alerting on `notification_dead_letters_present`; no external alert provider is assumed to exist.
 - Telegram's sendMessage API has no idempotency key. A process crash after Telegram accepts a message but before the database acknowledgement can still cause a duplicate after lease expiry. The database lease prevents concurrent stale workers from overwriting newer claims, but cannot provide mathematically exactly-once delivery.
+
+## Phase 6 operational boundary
+
+- `bot/health.py` provides minimal `/livez` and `/readyz` checks. Readiness becomes true only after bot initialization and worker scheduling; endpoints return no personal data or credentials.
+- `scripts/release_preflight.py` provides static repository checks and optional protected-runtime environment validation.
+- Backup restore and performance inspection scripts are opt-in and require a disposable target/explicit confirmation.
+- Operational alerts, incident containment, rollback and pilot policy are documented in `docs/OPERATIONS.md`.
