@@ -115,6 +115,9 @@ begin
     not (public.get_my_couple_lifecycle()->'pending_invitations'->0 ? 'token_hash'),
     'invitation token hashes are never exposed to the client'
   );
+  perform t.as_user(b);
+  perform t.fails(format('select public.revoke_my_invitation(%L)',inv));
+  perform t.as_user(a);
   perform public.revoke_my_invitation(inv);
   perform t.ok(
     jsonb_array_length(public.get_my_couple_lifecycle()->'pending_invitations')=0,
