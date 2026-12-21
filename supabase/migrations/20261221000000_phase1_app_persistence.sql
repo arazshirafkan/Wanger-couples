@@ -82,4 +82,5 @@ create trigger cycle_records_no_future_start
 before insert or update of period_start on public.cycle_records
 for each row execute function public.reject_future_cycle_record();
 
-revoke all on function public.reject_future_cycle_record() from public, anon, authenticated;
+revoke all on function public.reject_future_cycle_record() from public, anon;
+grant execute on function public.reject_future_cycle_record() to authenticated;
