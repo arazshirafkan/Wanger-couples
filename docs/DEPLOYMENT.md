@@ -43,6 +43,20 @@ Set these in the Supabase Edge Function secret store. Confirm the origin is the 
 - Back up production before any production migration.
 - Apply production migrations only through a documented, reviewed release operation.
 
+## Phase 1 Mini App persistence
+
+The browser loads `web/data.js` alongside `web/index.html`. Deploy both files from the same revision and keep their relative paths intact. The browser uses only the Supabase publishable key and the signed-in user's session; never add a service-role key to either web file.
+
+The Phase 1 migration is `supabase/migrations/20261221000000_phase1_app_persistence.sql`. It adds the couple relationship start date and authenticated RPCs for safe couple context and date updates. Apply it only after the earlier core and session-lifetime migrations in timestamp order, first in a disposable project.
+
+The Mini App now requires these database objects to exist before the new frontend is deployed:
+- `get_couple_context()`
+- `set_relationship_start_date(uuid,date)`
+- `partner_cycle_view(uuid)`
+- `set_consent(uuid,text,boolean)`
+
+The existing `SB_URL` and publishable key in `web/index.html` must identify the same Supabase project where the migrations and `tg-auth` Edge Function are deployed. The key is public by design; the service-role key is not.
+
 ## Bot checks
 
 From the repository root:
