@@ -24,6 +24,17 @@ Deno.serve(async (request: Request) => {
     return new Response("ok", { headers: corsHeaders });
   }
   if (request.method !== "POST") return response(405, { error: "method_not_allowed" });
+  if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
+    return response(415, { error: "content_type_not_supported" });
+  }
+  let confirmation: unknown;
+  try {
+    const body = await request.json();
+    confirmation = body?.confirmation;
+  } catch {
+    return response(400, { error: "invalid_request" });
+  }
+  if (confirmation !== "DELETE") return response(400, { error: "explicit_confirmation_required" });
 
   const authorization = request.headers.get("authorization") ?? "";
   const match = authorization.match(/^Bearer\s+([^\s]+)$/i);
