@@ -1,183 +1,254 @@
-import os, secrets, datetime as dt, logging
-from zoneinfo import ZoneInfo
-from supabase import create_client
-from telegram import Update, WebAppInfo, MenuButtonWebApp, InlineKeyboardButton as B, InlineKeyboardMarkup as M
-from telegram.ext import Application, CommandHandler, MessageHandler, ContextTypes, filters
+"""Telegram adapter for Wanger Couples.
 
-logging.basicConfig(level=logging.INFO)
-E = os.environ
-TZ = ZoneInfo(E.get("TZ_NAME", "Asia/Tehran"))
-sb = create_client(E["SUPABASE_URL"], E["SUPABASE_SERVICE_KEY"])
-now = lambda: dt.datetime.now(TZ)
+The bot intentionally contains no legacy-table access. Telegram identity is
+created by the tg-auth Edge Function when the user opens the Mini App.
+"""
+import asyncio
+import hashlib
+import logging
+import os
+import secrets
+from typing import Any
 
-QUESTIONS = [
-    "امروز چه چیزی باعث شد به من فکر کنی؟", "یه خاطره‌ی خوب از اولین دیدارمون رو تعریف کن.",
-    "اگه فردا یه روز کامل با هم آزاد بودیم، چی‌کار می‌کردیم؟", "چه چیزی از من هست که هیچ‌وقت بهم نگفتی دوستش داری؟",
-    "یه رؤیای مشترک که دوست داری با هم بهش برسیم چیه؟", "بهترین هدیه‌ای که تا حالا گرفتی چی بوده؟",
-    "چه آهنگی منو یاد تو میندازه؟", "یه عادت کوچیک من که دوستش داری؟",
-    "اگه می‌تونستیم فوری بریم یه شهر، کجا می‌رفتیم؟", "امروز از چی بیشتر خسته شدی و چه کمکی ازم می‌خوای؟",
-    "یه چیز جدید که دوست داری با هم امتحان کنیم؟", "بهترین لحظه‌ی هفته‌ی گذشته‌ات چی بود؟",
-    "چه چیزی تو رابطه‌مون بیشتر بهش افتخار می‌کنی؟", "یه جمله‌ی عاشقانه برای امروزم بگو.",
-]
-PHASES = [
-    (5, "🩸 پریود", "ممکنه خسته یا دردناک باشه. یه نوشیدنی گرم و یه پیام مهربون کمک می‌کنه."),
-    (13, "🌱 فولیکولار", "انرژی‌اش داره بالا میره؛ وقت خوبیه برای برنامه‌ریزی با هم."),
-    (16, "✨ تخمک‌گذاری", "معمولاً اجتماعی‌تر و پرانرژیه."),
-]
+from supabase import Client, create_client
+from telegram import (
+    BotCommand,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    MenuButtonWebApp,
+    Update,
+    WebAppInfo,
+)
+from telegram.ext import Application, CommandHandler, ContextTypes
 
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO"),
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+logger = logging.getLogger("wanger_couples.bot")
 
-def phase(c):
-    L = int(c.get("len") or 28)
-    d = (now().date() - dt.date.fromisoformat(c["start"])).days
-    day = d % L + 1
-    for end, name, tip in PHASES:
-        if day <= end:
-            return day, L, name, tip
-    if day <= L - 5:
-        return day, L, "🌙 لوتئال", "انرژی ممکنه کمتر بشه؛ آرام و مهربون باش."
-    return day, L, "🍫 PMS", "حال‌وهواش ممکنه نوسان داشته باشه. صبر، خوراکی و بغل کمک می‌کنه."
+BOT_TOKEN = os.environ["BOT_TOKEN"]
+BOT_USERNAME = os.getenv("BOT_USERNAME", "").lstrip("@")
+APP_URL = os.environ["APP_URL"].rstrip("/")
+SUPABASE_URL = os.environ["SUPABASE_URL"]
+SUPABASE_SERVICE_KEY = os.environ["SUPABASE_SERVICE_KEY"]
 
-
-def member(tg_id):
-    r = sb.table("members").select("*").eq("tg_id", tg_id).execute().data
-    return r[0] if r else None
+# This client is used only by the trusted bot process. Never copy its key to web/.
+supabase: Client = create_client(SUPABASE_URL, SUPABASE_SERVICE_KEY)
 
 
-def members_of(couple):
-    return sb.table("members").select("*").eq("couple", couple).execute().data
+def db_call(fn):
+    """Run synchronous Supabase SDK work away from the Telegram event loop."""
+    return asyncio.to_thread(fn)
 
 
-def dname(m):
-    r = sb.table("docs").select("data").eq("couple", m["couple"]).eq("coll", "meta").eq("id", "u" + str(m["tg_id"])).execute().data
-    d = r[0]["data"] if r else {}
-    return d.get("nick") or d.get("name") or m["name"]
+async def profile_for(tg_id: int) -> dict[str, Any] | None:
+    result = await db_call(
+        lambda: supabase.table("profiles")
+        .select("id, tg_id, display_name")
+        .eq("tg_id", tg_id)
+        .maybe_single()
+        .execute()
+    )
+    return result.data
 
 
-def other(couple, tg_id):
-    return next((m for m in members_of(couple) if m["tg_id"] != int(tg_id)), None)
+async def active_membership(user_id: str) -> dict[str, Any] | None:
+    result = await db_call(
+        lambda: supabase.table("couple_members")
+        .select("couple_id, user_id")
+        .eq("user_id", user_id)
+        .is_("left_at", "null")
+        .maybe_single()
+        .execute()
+    )
+    return result.data
 
 
-def app_markup(code):
-    return M([[B("💞 باز کردن اپ", web_app=WebAppInfo(f"{E['APP_URL']}?c={code}"))]])
-
-
-async def start(u: Update, c: ContextTypes.DEFAULT_TYPE):
-    user, row = u.effective_user, member(u.effective_user.id)
-    if c.args and not row:
-        code = c.args[0]
-        ms = members_of(code)
-        if not ms or len(ms) >= 2:
-            return await u.message.reply_text("کد دعوت معتبر نیست یا این زوج کامل شده.")
-        sb.table("members").insert({"tg_id": user.id, "couple": code, "name": user.first_name}).execute()
-        await c.bot.send_message(ms[0]["tg_id"], f"💞 {user.first_name} به شما وصل شد!")
-        row = member(user.id)
-    elif not row:
-        code = secrets.token_urlsafe(12)
-        sb.table("members").insert({"tg_id": user.id, "couple": code, "name": user.first_name}).execute()
-        row = member(user.id)
-        link = f"https://t.me/{E['BOT_USERNAME']}?start={code}"
-        await u.message.reply_text(f"این لینک رو فقط برای پارتنرت بفرست تا وصل بشید:\n{link}")
-    await c.bot.set_chat_menu_button(chat_id=user.id, menu_button=MenuButtonWebApp("💞 اپ", WebAppInfo(f"{E['APP_URL']}?c={row['couple']}")))
-    await u.message.reply_text("خوش اومدی! اپ رو از دکمه‌ی زیر باز کن.", reply_markup=app_markup(row["couple"]))
-
-
-async def text(u: Update, c: ContextTypes.DEFAULT_TYPE):
-    user, row = u.effective_user, member(u.effective_user.id)
-    if not row:
+async def open_app(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user = update.effective_user
+    if not user or not update.effective_message:
         return
-    day, cp = now().date().isoformat(), row["couple"]
-    if not sb.table("questions_sent").select("q").eq("couple", cp).eq("day", day).execute().data:
+
+    # Telegram Mini App authentication creates/binds the Supabase profile.
+    keyboard = InlineKeyboardMarkup(
+        [[InlineKeyboardButton("💞 باز کردن اپ", web_app=WebAppInfo(url=APP_URL))]]
+    )
+    try:
+        await context.bot.set_chat_menu_button(
+            chat_id=user.id,
+            menu_button=MenuButtonWebApp(text="💞 اپ", web_app=WebAppInfo(url=APP_URL)),
+        )
+    except Exception:
+        logger.exception("Could not set Mini App menu button for Telegram user %s", user.id)
+
+    await update.effective_message.reply_text(
+        "خوش اومدی به Wanger Couples. برای ورود امن، اول اپ رو باز کن. "
+        "بعد از ورود می‌تونی با دستور /invite لینک دعوت شریک‌ات رو بسازی.",
+        reply_markup=keyboard,
+    )
+
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user = update.effective_user
+    message = update.effective_message
+    if not user or not message:
         return
-    got = sb.table("answers").select("*").eq("couple", cp).eq("day", day).execute().data
-    if any(a["tg_id"] == user.id for a in got):
+
+    # No invite argument: do not create an account or couple from unverified bot data.
+    if not context.args:
+        await open_app(update, context)
         return
-    sb.table("answers").insert({"couple": cp, "day": day, "tg_id": user.id, "text": u.message.text}).execute()
-    await u.message.reply_text("✅ جوابت ثبت شد. وقتی پارتنرت هم جواب بده نشونت می‌دم.")
-    got = sb.table("answers").select("*").eq("couple", cp).eq("day", day).execute().data
-    if len(got) >= 2:
-        names = {m["tg_id"]: dname(m) for m in members_of(cp)}
-        msg = "💬 جواب‌های امروز:\n\n" + "\n\n".join(f"{names.get(a['tg_id'], '؟')}: {a['text']}" for a in got)
-        for m in members_of(cp):
-            await c.bot.send_message(m["tg_id"], msg)
+
+    token = context.args[0]
+    if len(token) > 128 or not token.isascii():
+        await message.reply_text("لینک دعوت معتبر نیست یا منقضی شده.")
+        return
+
+    try:
+        profile = await profile_for(user.id)
+        if not profile:
+            await open_app(update, context)
+            await message.reply_text(
+                "اول از داخل Mini App وارد شو؛ سپس همین لینک دعوت را دوباره باز کن."
+            )
+            return
+
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        inviter_row = await db_call(
+            lambda: supabase.table("invitations")
+            .select("created_by")
+            .eq("token_hash", token_hash)
+            .maybe_single()
+            .execute()
+        )
+        inviter_id = inviter_row.data.get("created_by") if inviter_row.data else None
+
+        couple_id = await db_call(
+            lambda: supabase.rpc(
+                "join_couple",
+                {"p_user": profile["id"], "p_hash": token_hash},
+            ).execute()
+        )
+        if not couple_id.data:
+            raise RuntimeError("join_couple returned no couple id")
+
+        await message.reply_text(
+            "💞 دعوت پذیرفته شد و اتصال شما ثبت شد. اپ را باز کن تا ادامه بدهی.",
+            reply_markup=InlineKeyboardMarkup(
+                [[InlineKeyboardButton("باز کردن Wanger Couples", web_app=WebAppInfo(url=APP_URL))]]
+            ),
+        )
+
+        if inviter_id and inviter_id != profile["id"]:
+            inviter = await db_call(
+                lambda: supabase.table("profiles")
+                .select("tg_id")
+                .eq("id", inviter_id)
+                .maybe_single()
+                .execute()
+            )
+            if inviter.data:
+                try:
+                    await context.bot.send_message(
+                        chat_id=int(inviter.data["tg_id"]),
+                        text="💞 دعوتت پذیرفته شد. شریک‌ات به زوج متصل شد.",
+                    )
+                except Exception:
+                    logger.exception("Could not notify inviter")
+    except Exception:
+        logger.exception("Invitation join failed for Telegram user %s", user.id)
+        await message.reply_text(
+            "نتونستم دعوت رو بپذیرم. ممکنه لینک منقضی، استفاده‌شده یا لغوشده باشه. "
+            "اطلاعاتت تغییری نکرده؛ دوباره از صاحب دعوت لینک تازه بگیر."
+        )
 
 
-def couples():
-    by = {}
-    for m in sb.table("members").select("*").execute().data:
-        by.setdefault(m["couple"], []).append(m)
-    return {k: v for k, v in by.items() if len(v) == 2}
+async def invite(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user = update.effective_user
+    message = update.effective_message
+    if not user or not message:
+        return
+
+    try:
+        profile = await profile_for(user.id)
+        if not profile:
+            await open_app(update, context)
+            return
+
+        membership = await active_membership(profile["id"])
+        if not membership:
+            # The database enforces the one-active-couple and max-two-members rules.
+            try:
+                await db_call(
+                    lambda: supabase.rpc(
+                        "create_couple", {"p_user": profile["id"]}
+                    ).execute()
+                )
+            except Exception:
+                # A concurrent /invite may have created the membership first.
+                logger.info("create_couple returned an error; checking membership again")
+            membership = await active_membership(profile["id"])
+
+        if not membership:
+            raise RuntimeError("No active membership after create_couple")
+
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+        await db_call(
+            lambda: supabase.rpc(
+                "create_invitation",
+                {"p_user": profile["id"], "p_hash": token_hash},
+            ).execute()
+        )
+
+        bot_username = BOT_USERNAME or (await context.bot.get_me()).username
+        if not bot_username:
+            raise RuntimeError("Bot username is unavailable")
+        invite_url = f"https://t.me/{bot_username}?start={raw_token}"
+        await message.reply_text(
+            "لینک دعوت اختصاصی ساخته شد. آن را فقط برای شریک‌ات بفرست. "
+            "این لینک یک‌بارمصرف است و پس از ۴۸ ساعت منقضی می‌شود:\n"
+            f"{invite_url}"
+        )
+    except Exception:
+        logger.exception("Invite creation failed for Telegram user %s", user.id)
+        await message.reply_text(
+            "ساخت دعوت انجام نشد. اگر هنوز وارد Mini App نشده‌ای، اول آن را باز کن و دوباره /invite را بزن."
+        )
 
 
-async def send_question(c: ContextTypes.DEFAULT_TYPE):
-    day = now().date()
-    q = QUESTIONS[day.toordinal() % len(QUESTIONS)]
-    for cp, ms in couples().items():
-        if sb.table("questions_sent").select("q").eq("couple", cp).eq("day", day.isoformat()).execute().data:
-            continue
-        sb.table("questions_sent").insert({"couple": cp, "day": day.isoformat(), "q": q}).execute()
-        for m in ms:
-            await c.bot.send_message(m["tg_id"], f"💌 سؤال امروز:\n\n{q}\n\nپیام بعدی‌ات جوابته. تا پارتنرت جواب نده، جوابت مخفی می‌مونه.")
+async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if update.effective_message:
+        await update.effective_message.reply_text(
+            "دستورها:\n"
+            "/start - ورود و باز کردن Mini App\n"
+            "/invite - ساخت لینک دعوت یک‌بارمصرف برای شریک\n"
+            "/help - راهنما"
+        )
 
 
-async def reminders(c: ContextTypes.DEFAULT_TYPE):
-    today = now().date()
-    cps = couples()
-    for r in sb.table("docs").select("couple,data").eq("coll", "events").execute().data:
-        ms, e = cps.get(r["couple"]), r["data"]
-        if not ms:
-            continue
-        d = dt.date.fromisoformat(e["date"])
-        nxt = d.replace(year=today.year) if not (d.month == 2 and d.day == 29) else dt.date(today.year, 2, 28)
-        if nxt < today:
-            nxt = nxt.replace(year=today.year + 1)
-        n = (nxt - today).days
-        if n in (0, 1, 7):
-            txt = {0: "امروزه!", 1: "فردا!", 7: "یک هفته دیگه."}[n]
-            for m in ms:
-                await c.bot.send_message(m["tg_id"], f"🗓️ {e.get('icon', '🎂')} {e['title']} {txt}")
-    for r in sb.table("docs").select("couple,id,data").eq("coll", "cycle").execute().data:
-        e, ms = r["data"], cps.get(r["couple"])
-        if not ms or e.get("share") is False or not e.get("start"):
-            continue
-        day, L, name, tip = phase(e)
-        if day in (1, 14, L - 4):
-            for m in ms:
-                if str(m["tg_id"]) != r["id"]:
-                    await c.bot.send_message(m["tg_id"], f"{name}\n{tip}\n(تخمینی است، نه توصیه پزشکی)")
+async def post_init(application: Application) -> None:
+    await application.bot.set_my_commands(
+        [
+            BotCommand("start", "ورود و باز کردن اپ"),
+            BotCommand("invite", "ساخت لینک دعوت شریک"),
+            BotCommand("help", "راهنما"),
+        ]
+    )
 
 
-async def poll(c: ContextTypes.DEFAULT_TYPE):
-    last = c.bot_data["last"]
-    rows = sb.table("docs").select("couple,coll,id,data,updated_at").in_("coll", ["miss", "status"]).gt("updated_at", last).order("updated_at").execute().data
-    for r in rows:
-        c.bot_data["last"] = r["updated_at"]
-        p = other(r["couple"], r["id"])
-        me = member(int(r["id"]))
-        if not p or not me:
-            continue
-        d = r["data"]
-        if r["coll"] == "miss":
-            t = c.bot_data.setdefault("miss_t", {})
-            if (now().timestamp() - t.get(r["id"], 0)) < 300:
-                continue
-            t[r["id"]] = now().timestamp()
-            await c.bot.send_message(p["tg_id"], f"🥺 {dname(me)} الان دلتنگته! (امروز {d.get('count', 1)} بار)")
-        else:
-            extra = f" · {d['act']}" if d.get("act") else ""
-            note = f"\n📝 {d['note']}" if d.get("note") else ""
-            await c.bot.send_message(p["tg_id"], f"{d.get('emoji', '')} {dname(me)}: {d.get('label', '')}{extra}{note}")
-
-
-def main():
-    app = Application.builder().token(E["BOT_TOKEN"]).build()
-    app.bot_data["last"] = dt.datetime.now(dt.timezone.utc).isoformat()
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text))
-    jq = app.job_queue
-    jq.run_daily(send_question, dt.time(int(E.get("QUESTION_HOUR", 20)), 0, tzinfo=TZ))
-    jq.run_daily(reminders, dt.time(int(E.get("REMINDER_HOUR", 9)), 0, tzinfo=TZ))
-    jq.run_repeating(poll, interval=15, first=10)
-    app.run_polling()
+def main() -> None:
+    application = (
+        Application.builder()
+        .token(BOT_TOKEN)
+        .post_init(post_init)
+        .build()
+    )
+    application.add_handler(CommandHandler("start", start))
+    application.add_handler(CommandHandler("invite", invite))
+    application.add_handler(CommandHandler("help", help_command))
+    application.run_polling(allowed_updates=Update.ALL_TYPES)
 
 
 if __name__ == "__main__":
