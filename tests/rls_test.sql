@@ -73,6 +73,7 @@ begin
     'relationship date is updated with profile preferences');
   perform t.as_user(a);
   perform t.fails($q$select public.update_my_preferences('Mars/Olympus','fa',null)$q$);
+  perform t.fails('update public.profiles set tz=''Mars/Olympus'' where id='''||a||'''');
   perform t.fails($q$select public.update_my_preferences('UTC','fr',null)$q$);
   perform t.fails(format(
     'select public.update_my_preferences(%L,%L,%L)',
