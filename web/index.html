@@ -405,6 +405,7 @@ function deleteAccountSheet(){
     const result=await fetch(SB_URL+"/functions/v1/delete-account",{
       method:"POST",
       headers:{"Content-Type":"application/json","apikey":SB_KEY,"Authorization":"Bearer "+data.session.access_token},
+      body:JSON.stringify({confirmation:"DELETE"}),
       cache:"no-store",redirect:"error",referrerPolicy:"no-referrer"
     });
     const body=await result.json().catch(()=>({}));
@@ -426,9 +427,9 @@ function profileSheet(){
   s.querySelector("#photoFile").onchange=async event=>{
     const file=event.target.files?.[0];if(!file)return;
     try{
-      await WangerData.uploadProfilePhoto(sb,me,file,m.photoPath);
+      const result=await WangerData.uploadProfilePhoto(sb,me,file,m.photoPath);
       await load();render();s.remove();profileSheet();
-      toast("Profile photo updated.");
+      toast(result.cleanupWarning?"Photo updated; old file cleanup needs review.":"Profile photo updated.");
     }catch(error){toast(error.message==="photo_too_large"?"Photo must be 5 MB or smaller.":error.message==="photo_type_invalid"?"Use JPEG, PNG or WebP.":"Photo upload failed.");}
     event.target.value="";
   };
