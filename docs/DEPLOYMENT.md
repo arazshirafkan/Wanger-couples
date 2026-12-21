@@ -94,7 +94,7 @@ These are packaging/syntax checks, not proof of Telegram delivery or database in
 
 ## Phase 2 privacy and lifecycle
 
-Apply `supabase/migrations/20261222000000_phase2_privacy_lifecycle.sql` after the Phase 1 migration. It adds consent audit history, safe relationship/invitation lifecycle RPCs, expanded data export, profile-photo Storage policies and operational retention.
+Apply `supabase/migrations/20261221010000_phase2_privacy_lifecycle.sql` after the Phase 1 migration. It adds consent audit history, safe relationship/invitation lifecycle RPCs, expanded data export, profile-photo Storage policies and operational retention.
 
 Deploy the `delete-account` Edge Function with JWT verification enabled (the repository's `supabase/config.toml` sets `verify_jwt = true`). The Mini App sends the current user's access token; the function verifies it and uses the service-role key only server-side.
 
