@@ -86,6 +86,8 @@ begin
   perform t.ok((select my_count=1 and partner_count=0 and sent_today
     from public.get_miss_you_counts()),
     'miss-you signal is limited to one per member-local day');
+  perform t.fails('select * from public.miss_you_signals');
+
   perform t.as_user(b);
   perform t.ok((select my_count=0 and partner_count=1 and not sent_today
     from public.get_miss_you_counts()),
