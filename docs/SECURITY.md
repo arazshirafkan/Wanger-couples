@@ -59,7 +59,8 @@ GitHub Actions workflows use `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` repo
 
 - The repository is currently public; privacy and exposure review is incomplete. Change visibility to private before real product code or operational details are exposed further.
 - No repository rulesets were returned by GitHub. Branch-protection status must be verified by the owner; require CI and block force-push/deletion on `main`.
-- The dependency-ordered integration chain is 272 commits ahead of `main` and has not yet been merged.
+- The dependency-ordered integration chain is 278 commits ahead of `main` at the currently verified integration head; it has not yet been merged.
+- Latest integrated CI is green on head `7150b6a6d6dd30001214978d1cbf5d7c2163b268`: push run 304 and pull-request run 305 both passed all three jobs. This does not replace live acceptance.
 - No verified end-to-end Telegram/Supabase sign-in or two-user acceptance.
 - No verified staging deployment, provider backup/restore rehearsal, performance test or live alert configuration.
 - Phase 2 Storage/deletion, Phase 4 scheduler and Phase 5 notification delivery have not yet been verified in a real disposable Supabase/Telegram environment.
@@ -77,7 +78,7 @@ GitHub Actions workflows use `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` repo
 
 ## Phase 6 release-readiness boundary
 
-- `scripts/release_preflight.py` checks required files and scans browser assets for recognizable service-key/JWT-shaped credentials. Use `--check-env` only in a trusted runtime; it validates required variables without printing their values.
+- `scripts/release_preflight.py` checks required files and scans browser assets for recognizable service-key/JWT-shaped credentials. Use `--check-env` only in a trusted runtime; it validates required variables without printing values.
 - CI runs static preflight, health-server tests, shell validation and Docker build.
-- `docs/OPERATIONS.md` defines monitoring signals, incident containment, rollback and opt-in pilot policy.
+- `docs/OPERATIONS.md` defines monitoring signals, incident containment, rollback, restore and opt-in pilot policy.
 - Static pattern scans cannot prove a repository contains no secret. Keep provider secret scanning/push protection enabled where available and rotate any credential that may have been committed.
