@@ -84,8 +84,8 @@ async def open_app(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             chat_id=user.id,
             menu_button=MenuButtonWebApp(text="💞 اپ", web_app=WebAppInfo(url=APP_URL)),
         )
-    except Exception:
-        logger.exception("Could not set Mini App menu button for Telegram user %s", user.id)
+    except Exception as exc:
+        logger.warning("mini_app_menu_button_setup_failed error_type=%s", type(exc).__name__)
 
     await update.effective_message.reply_text(
         "خوش اومدی به Wanger Couples. برای ورود امن، اول اپ رو باز کن. "
@@ -159,10 +159,10 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                         chat_id=int(inviter.data["tg_id"]),
                         text="💞 دعوتت پذیرفته شد. شریک‌ات به زوج متصل شد.",
                     )
-                except Exception:
-                    logger.exception("Could not notify inviter")
-    except Exception:
-        logger.exception("Invitation join failed for Telegram user %s", user.id)
+                except Exception as exc:
+                    logger.warning("inviter_notification_failed error_type=%s", type(exc).__name__)
+    except Exception as exc:
+        logger.warning("invitation_join_failed error_type=%s", type(exc).__name__)
         await message.reply_text(
             "نتونستم دعوت رو بپذیرم. ممکنه لینک منقضی، استفاده‌شده یا لغوشده باشه. "
             "اطلاعاتت تغییری نکرده؛ دوباره از صاحب دعوت لینک تازه بگیر."
@@ -216,8 +216,8 @@ async def invite(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             "این لینک یک‌بارمصرف است و پس از ۴۸ ساعت منقضی می‌شود:\n"
             f"{invite_url}"
         )
-    except Exception:
-        logger.exception("Invite creation failed for Telegram user %s", user.id)
+    except Exception as exc:
+        logger.warning("invite_creation_failed error_type=%s", type(exc).__name__)
         await message.reply_text(
             "ساخت دعوت انجام نشد. اگر هنوز وارد Mini App نشده‌ای، اول آن را باز کن و دوباره /invite را بزن."
         )
