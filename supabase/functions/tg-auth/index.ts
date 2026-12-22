@@ -5,6 +5,7 @@ const enc = new TextEncoder();
 const MAX_AGE_SECONDS = 300;
 const MAX_BODY_BYTES = 12_000;
 const AUTH_RATE_LIMIT = 10;
+const AUTH_CONTRACT_VERSION = "wanger-tg-auth-v1";
 
 function requiredEnv(name: string): string {
   const value = Deno.env.get(name);
@@ -238,6 +239,8 @@ Deno.serve(async (req: Request) => {
     }
 
     return response({
+      auth_contract: AUTH_CONTRACT_VERSION,
+      diagnostic_id: crypto.randomUUID(),
       token_hash: data.properties.hashed_token,
       email,
       verify_type: data.properties.verification_type,
