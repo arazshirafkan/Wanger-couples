@@ -5,6 +5,7 @@ const enc = new TextEncoder();
 const MAX_AGE_SECONDS = 300;
 const MAX_BODY_BYTES = 12_000;
 const AUTH_RATE_LIMIT = 10;
+const AUTH_CONTRACT_VERSION = "wanger-tg-auth-v1";
 
 function requiredEnv(name: string): string {
   const value = Deno.env.get(name);
@@ -89,6 +90,7 @@ Deno.serve(async (req: Request) => {
   }
 
   let diagnosticStage = "request_validation";
+  const diagnosticId = crypto.randomUUID();
   try {
     let rawBody: string | null;
     try {
@@ -237,7 +239,16 @@ Deno.serve(async (req: Request) => {
       return response({ error: "profile_setup_failed" }, 500, allowedOrigin);
     }
 
+    console.info("tg-auth response issued", {
+      diagnostic_id: diagnosticId,
+      auth_contract: AUTH_CONTRACT_VERSION,
+      token_hash_type: typeof data.properties.hashed_token,
+      token_hash_length: data.properties.hashed_token.length,
+      verify_type: data.properties.verification_type,
+    });
     return response({
+      auth_contract: AUTH_CONTRACT_VERSION,
+      diagnostic_id: diagnosticId,
       token_hash: data.properties.hashed_token,
       email,
       verify_type: data.properties.verification_type,

@@ -47,6 +47,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 <script src="./data.js"></script>
 <script>
 const MOODS=[["😍","Feeling Loved"],["🥰","In Love"],["😂","Happy"],["😴","Tired"],["😤","Annoyed"],["🥺","Missing You"],["🤗","Needs a Hug"],["😎","Chill"],["😢","Sad"],["🤒","Not Well"]];
+const AUTH_CONTRACT_VERSION = "wanger-tg-auth-v1";
 const ACTS=["Beach Day","Baking","Board Games","Bowling","Billiards","Archery","Movie Night","Cooking","Walking","Gaming"];
 const CATS=["Date Night","Travel","Milestone","Random","Gift","Fight/Make up"];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -290,13 +291,28 @@ document.addEventListener("visibilitychange",async()=>{
     }
 
     const authResult=await authResponse.json();
+    const authDiagnostic={
+      contract:typeof authResult?.auth_contract==="string"?authResult.auth_contract:"missing",
+      diagnostic_id:typeof authResult?.diagnostic_id==="string"?authResult.diagnostic_id:"missing",
+      keys:authResult&&typeof authResult==="object"&&!Array.isArray(authResult)
+        ?Object.keys(authResult).sort().slice(0,12)
+        :[],
+      token_hash_type:typeof authResult?.token_hash,
+      token_hash_length:typeof authResult?.token_hash==="string"?authResult.token_hash.length:null,
+      verify_type:typeof authResult?.verify_type==="string"?authResult.verify_type:"missing"
+    };
+    if(authDiagnostic.contract!==AUTH_CONTRACT_VERSION){
+      console.error("tg-auth response contract mismatch",authDiagnostic);
+      throw new Error("Authentication function version mismatch. Diagnostic: "+JSON.stringify(authDiagnostic));
+    }
     if(
       typeof authResult?.token_hash!=="string"||
       authResult.token_hash.trim().length===0||
       authResult.token_hash.length>4096||
       authResult.verify_type!=="magiclink"
     ){
-      throw new Error("The authentication server returned an invalid sign-in proof.");
+      console.error("tg-auth response shape invalid",authDiagnostic);
+      throw new Error("Authentication response fields are invalid. Diagnostic: "+JSON.stringify(authDiagnostic));
     }
 
     const {data:sessionData,error:sessionError}=await sb.auth.verifyOtp({
