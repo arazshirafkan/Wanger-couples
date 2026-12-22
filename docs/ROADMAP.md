@@ -85,8 +85,8 @@ Telegram Bot API `sendMessage` has no idempotency key. A crash after Telegram ac
 
 - [x] Reconcile the Phase 3 → Phase 4 branch history in integration branch `phase-3-4-integration` (PR #8); both push and pull-request CI passed. The original Phase 4 PR remains a historical Draft and is not the integration path.
 - [ ] Revalidate the complete migration chain in timestamp order on a clean disposable database.
-- [ ] Review the integrated Phase 3–6 PR chain (#8, #9, and the Phase 6 integration PR) and confirm each base/head dependency before merging. Phase 5 integration PR #9 has passed both push and pull-request CI at head `8ad38d2a2ebc4fe7c18b7881ab619edca9024079`. Phase 6 integration PR #10 passed all three pull-request CI jobs and its push CI at head `989e0e5df70693ba34d92adfe5d5b5340201f6bc`. Follow-up review changes are now at `e6ad6b6e979e52d4b999f3e86579c4279907ec53`; CI for the follow-up commit must be run manually.
+- [ ] Review the integrated Phase 3–6 PR chain (#8, #9, and #10) and confirm each base/head dependency before merging. PR #10 at head `7150b6a6d6dd30001214978d1cbf5d7c2163b268` passed both push CI run 304 and pull-request CI run 305; all three jobs passed in each run.
 - [ ] Verify all required secrets exist in protected environments; never copy secret values into GitHub files or logs.
-- [ ] Only after all acceptance gates pass: make the repository private, protect `main`, merge PRs in order, and approve a staged release. No PR is merged and no live environment is deployed by this integration work.
+- [ ] After the owner-level privacy and branch-protection gates and disposable-environment acceptance pass, merge PRs in dependency order and approve a staged release. No PR is merged and no live environment is deployed by this integration work.
 
 A phase is release-complete only when implementation, automated tests, documentation and its external acceptance criteria are all satisfied. CI success alone is not production approval.
