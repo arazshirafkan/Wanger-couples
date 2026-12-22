@@ -74,6 +74,10 @@ docker build -f bot/Dockerfile -t wanger-couples-bot ./bot
 
 These are packaging/syntax checks, not proof of Telegram delivery or database integration.
 
+## Integrated acceptance test plan
+
+Use [docs/TEST_PLAN.md](TEST_PLAN.md) as the authoritative disposable-environment test matrix for authentication, two-user privacy, lifecycle, core couple features, daily questions, Telegram notifications, account deletion, restore, monitoring and release exit criteria. Record evidence for every test; synthetic CI tests do not count as real-environment acceptance.
+
 ## Release checklist
 
 - [ ] Correct environment variables configured in trusted secret stores.
@@ -122,3 +126,18 @@ Apply `supabase/migrations/20261222010000_phase5_notification_delivery.sql` afte
 Run `python -m unittest discover -s tests -p 'test_*.py'`, the full CI PostgreSQL migration/RLS suite, and a disposable two-user Telegram acceptance test before enabling the worker in production. Verify a successful delivery, already-answered cancellation, disabled notification cancellation, overnight quiet-hour deferral, Telegram 429 retry, permanent blocked-user handling, stale-lease recovery and dead-letter log alerting.
 
 Monitor the bot host logs for `notification_dead_letters_present`. Telegram does not expose a sendMessage idempotency key; a crash between Telegram acceptance and the database acknowledgement can produce a duplicate on lease recovery. Do not describe this integration as exactly-once.
+
+## Phase 6 release readiness
+
+The bot exposes `/livez` and `/readyz` on `HEALTH_HOST`/`HEALTH_PORT` (defaults `0.0.0.0:8080`). Configure platform liveness/readiness probes to call these paths. Restrict access to the platform health-check network where supported; these are process checks, not a public diagnostics API. The Docker image includes a liveness HEALTHCHECK and runs as non-root `appuser`.
+
+Before staging sign-off:
+
+```bash
+python scripts/release_preflight.py
+python -m unittest discover -s tests -p 'test_*.py'
+python -m compileall -q bot scripts
+docker build -f bot/Dockerfile -t wanger-couples-bot ./bot
+```
+
+Use `python scripts/release_preflight.py --check-env` only inside a trusted bot runtime/protected deployment job; it validates required variables without printing values. For backup restore and performance inspection, follow [Operations](OPERATIONS.md). Both scripts require explicit non-production confirmation and never drop/create databases.

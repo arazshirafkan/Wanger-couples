@@ -292,7 +292,8 @@ document.addEventListener("visibilitychange",async()=>{
     const authResult=await authResponse.json();
     if(
       typeof authResult?.token_hash!=="string"||
-      !/^[a-f0-9]{64}$/i.test(authResult.token_hash)||
+      authResult.token_hash.trim().length===0||
+      authResult.token_hash.length>4096||
       authResult.verify_type!=="magiclink"
     ){
       throw new Error("The authentication server returned an invalid sign-in proof.");

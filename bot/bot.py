@@ -22,6 +22,7 @@ from telegram import (
 from telegram.ext import Application, CommandHandler, ContextTypes
 
 from notifications import NotificationDispatcher
+from health import HealthServer
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO"),
@@ -34,6 +35,8 @@ BOT_USERNAME = os.getenv("BOT_USERNAME", "").lstrip("@")
 APP_URL = os.environ["APP_URL"].rstrip("/")
 SUPABASE_URL = os.environ["SUPABASE_URL"]
 SUPABASE_SERVICE_KEY = os.environ["SUPABASE_SERVICE_KEY"]
+HEALTH_HOST = os.getenv("HEALTH_HOST", "0.0.0.0")
+HEALTH_PORT = int(os.getenv("HEALTH_PORT", "8080"))
 
 # This client is used only by the trusted bot process. Never copy its key to web/.
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_SERVICE_KEY)
@@ -81,8 +84,8 @@ async def open_app(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             chat_id=user.id,
             menu_button=MenuButtonWebApp(text="💞 اپ", web_app=WebAppInfo(url=APP_URL)),
         )
-    except Exception:
-        logger.exception("Could not set Mini App menu button for Telegram user %s", user.id)
+    except Exception as exc:
+        logger.warning("mini_app_menu_button_setup_failed error_type=%s", type(exc).__name__)
 
     await update.effective_message.reply_text(
         "خوش اومدی به Wanger Couples. برای ورود امن، اول اپ رو باز کن. "
@@ -156,10 +159,10 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                         chat_id=int(inviter.data["tg_id"]),
                         text="💞 دعوتت پذیرفته شد. شریک‌ات به زوج متصل شد.",
                     )
-                except Exception:
-                    logger.exception("Could not notify inviter")
-    except Exception:
-        logger.exception("Invitation join failed for Telegram user %s", user.id)
+                except Exception as exc:
+                    logger.warning("inviter_notification_failed error_type=%s", type(exc).__name__)
+    except Exception as exc:
+        logger.warning("invitation_join_failed error_type=%s", type(exc).__name__)
         await message.reply_text(
             "نتونستم دعوت رو بپذیرم. ممکنه لینک منقضی، استفاده‌شده یا لغوشده باشه. "
             "اطلاعاتت تغییری نکرده؛ دوباره از صاحب دعوت لینک تازه بگیر."
@@ -213,8 +216,8 @@ async def invite(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             "این لینک یک‌بارمصرف است و پس از ۴۸ ساعت منقضی می‌شود:\n"
             f"{invite_url}"
         )
-    except Exception:
-        logger.exception("Invite creation failed for Telegram user %s", user.id)
+    except Exception as exc:
+        logger.warning("invite_creation_failed error_type=%s", type(exc).__name__)
         await message.reply_text(
             "ساخت دعوت انجام نشد. اگر هنوز وارد Mini App نشده‌ای، اول آن را باز کن و دوباره /invite را بزن."
         )
@@ -238,6 +241,9 @@ async def notification_worker_job(context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def post_init(application: Application) -> None:
+    health = HealthServer()
+    await health.start(HEALTH_HOST, HEALTH_PORT)
+    application.bot_data["health_server"] = health
     application.bot_data["notification_dispatcher"] = NotificationDispatcher(supabase, APP_URL)
     if application.job_queue is None:
         raise RuntimeError("python-telegram-bot JobQueue extra is required for notification delivery")
@@ -250,6 +256,15 @@ async def post_init(application: Application) -> None:
             BotCommand("help", "راهنما"),
         ]
     )
+    health.set_ready(True)
+    logger.info("Bot readiness checks passed")
+
+
+async def post_shutdown(application: Application) -> None:
+    health = application.bot_data.get("health_server")
+    if health is not None:
+        health.set_ready(False)
+        await health.close()
 
 
 def main() -> None:
@@ -257,6 +272,7 @@ def main() -> None:
         Application.builder()
         .token(BOT_TOKEN)
         .post_init(post_init)
+        .post_shutdown(post_shutdown)
         .build()
     )
     application.add_handler(CommandHandler("start", start))
