@@ -2,7 +2,7 @@
 import { icon } from "./art.js";
 import { daysBetween, today } from "./dates.js";
 import { n, t } from "./i18n.js";
-import { load, newId, one, put, send, store } from "./store.js";
+import { load, newId, one, put, send, spicyCards, store } from "./store.js";
 import { $, attempt, buzz, choice, esc, seg, sheet, toast } from "./ui.js";
 import { nameFor } from "./screens.js";
 import { quizSheet } from "./play.js";
@@ -16,13 +16,13 @@ export function gamesSheet() {
   const s = sheet(t("gameT"), `<div id="gm"></div>`, null, "", true);
   const draw = () => {
     if (!s.isConnected) return;
-    $("#gm", s).innerHTML = challenge() + [["tod", "🎭"], ["ttt", "⭕"], ["likely", "👉"], ["rather", "🤪"], ["joke", "😜"]]
+    $("#gm", s).innerHTML = challenge() + [["tod", "🎭"], ["ttt", "⭕"], ["likely", "👉"], ["rather", "🤪"], ["joke", "😜"], ...(store.spicy ? [["spicy", "🔥"]] : [])]
       .map(([k, e]) => `<button class="card row" data-g="${k}"><span class="evi">${e}</span><span class="grow"><b>${t(k + "T")}</b><small>${t(k === "ttt" && yourTurn() ? "tttTurn" : k + "S")}</small></span>${k === "ttt" && yourTurn() ? `<em class="pt"></em>` : icon("next", "flip")}</button>`).join("");
   };
   $("#gm", s).onclick = async e => {
     const b = e.target.closest("button");
     if (!b) return;
-    if (b.dataset.g) return { tod: cards, ttt: board, joke: jokes, likely: () => quizSheet("likely"), rather: () => quizSheet("rather") }[b.dataset.g]();
+    if (b.dataset.g) return { tod: cards, ttt: board, joke: jokes, spicy, likely: () => quizSheet("likely"), rather: () => quizSheet("rather") }[b.dataset.g]();
     b.disabled = true; buzz("success"); await tick(); draw();
   };
   s.refresh = draw; draw();
@@ -104,4 +104,27 @@ function board() {
     save({ b: b.join(""), x, o: x === store.me ? them : store.me, next: them, win: won ? store.me : b.includes("-") ? "" : "draw", score });
   };
   s.refresh = draw; draw();
+}
+
+// ───────── 18+: opens only when both have chosen a level; the server hands out the cards and nothing about them is stored
+async function spicy() {
+  const s = sheet(t("spicyT"), `<div id="sp"></div>`), root = $("#sp", s);
+  let r, deck = [], at = 0;
+  const ask = async level => {
+    if (!await attempt(async () => { r = await spicyCards(level); })) return s.close();
+    deck = r.cards.flat(); at = 0;
+    for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+    if (s.isConnected) draw();
+  };
+  const draw = () => {
+    root.innerHTML = `${deck.length ? `<div class="idea"><p id="tx" aria-live="polite">${esc(deck[at])}</p></div><button class="btn" data-n>${icon("next", "flip")} ${t("next")}</button><p class="mute small mid">${t("spicyRule")}</p>` : `<p class="mute">${t("spicyP")}</p>${r.mine ? `<p class="warn">${t("spicyWait")}</p>` : ""}`}<div class="chips" id="lv">${[0, 1, 2, 3].map(i => `<button class="chip${i === r.mine ? " on" : ""}" data-l="${i}" aria-pressed="${i === r.mine}">${t("spicy" + i)}</button>`).join("")}</div>`;
+  };
+  root.onclick = e => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    buzz();
+    if (b.dataset.l) return ask(+b.dataset.l);
+    at = (at + 1) % deck.length; $("#tx", s).textContent = deck[at];
+  };
+  await ask();
 }

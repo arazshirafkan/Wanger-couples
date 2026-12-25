@@ -20,12 +20,14 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 
 WEB = Path(__file__).resolve().parent.parent / "web"
+COUNTRY = {"cf-ipcountry": os.getenv("COUNTRY", "US")}  # what the network in front of Supabase adds
 PEOPLE = ("ali@example.com", "sara@example.com")
 
 
 def call(url, role, fn, args, uid=None):
     with psycopg.connect(url) as c:
         c.execute("select set_config('request.jwt.claims', %s, true)", [json.dumps({"sub": uid, "role": role}) if uid else ""])
+        c.execute("select set_config('request.headers', %s, true)", [json.dumps(COUNTRY)])
         c.execute(sql.SQL("set local role {}").format(sql.Identifier(role)))
         q = sql.SQL("select to_jsonb(public.{}({}))").format(sql.Identifier(fn), sql.SQL(", ").join(
             sql.SQL("{} => %s").format(sql.Identifier(k)) for k in args))

@@ -30,6 +30,7 @@ alter table public.members
   add column if not exists handle text,                            -- made-up name in the circles; set once the rules were accepted
   add column if not exists face text,
   add column if not exists banned boolean not null default false,  -- from the circles
+  add column if not exists spicy int not null default 0,           -- chosen level of the 18+ cards, 0: off; nobody else is told
   add column if not exists pilled date;                            -- local day of the last pill reminder
 create unique index if not exists members_handle on public.members(lower(handle));
 create index if not exists members_couple on public.members(couple);
@@ -100,13 +101,15 @@ create table if not exists public.reports(
   told boolean not null default false, created_at timestamptz not null default now(), primary key(post, member));
 -- The weekly poll. Only totals are ever shown, apart from the partner's own choice.
 create table if not exists public.poll_votes(week date not null, member bigint not null, choice int not null, primary key(week, member));
+-- The 18+ cards of the bot (bot/spicy.json): {language: [[romantic], [playful], [hot]]}. They leave the server only through app_spicy.
+create table if not exists public.spicy_cards(lang text primary key, levels jsonb not null);
 create table if not exists public.blocks(member bigint not null, other bigint not null, primary key(member, other));
 
 do $$
 declare t text;
 begin
   foreach t in array array['members','docs','invites','link_codes','tg_pending','outbox','questions_sent','answers','app_config','departures','messages','push_subs',
-    'circles','circle_members','posts','hearts','reports','blocks','poll_votes'] loop
+    'circles','circle_members','posts','hearts','reports','blocks','poll_votes','spicy_cards'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
   end loop;
@@ -304,6 +307,7 @@ begin
     select 1 from public.docs d where d.couple = m.couple and x.coll = d.coll and x.id = d.id);
   update public.docs set couple = i.couple where couple = m.couple;
   update public.members set couple = i.couple where id = m.id;
+  update public.members set spicy = 0 where couple = i.couple;  -- a yes is meant for one person
   delete from public.invites where couple in (m.couple, i.couple);
   return 'joined';
 end $$;
@@ -327,6 +331,19 @@ begin
     if d.id is not null and ((p_coll in ('diary', 'photo', 'snap', 'letter', 'need') and d.author <> m.id) or private.hidden(d, m.id)) then ok := false; end if;
   end if;
   if ok is not true then raise exception 'forbidden' using errcode = 'PT403'; end if;
+end $$;
+
+-- May this person see the 18+ cards at all? The owner's switch, then the country, then the age of both.
+create or replace function private.spicy_on(m public.members, p public.members) returns boolean
+language plpgsql stable set search_path = '' as $$
+declare country text;
+begin
+  if p.id is null or not exists (select 1 from public.app_config where key = 'spicy' and value = 'on') then return false; end if;
+  country := upper(nullif(current_setting('request.headers', true), '')::jsonb->>'cf-ipcountry');  -- set by the network, not by the visitor
+  if country is null or country !~ '^[A-Z]{2}$' or country = 'XX'
+    or country = any(string_to_array((select value from public.app_config where key = 'spicy_block'), ' ')) then return false; end if;
+  return 2 = (select count(*) from public.docs where couple = m.couple and coll = 'meta' and id in ('u' || m.id, 'u' || p.id) and not deleted
+    and case when data->>'bday' ~ '^\d{4}-\d\d-\d\d$' then data->>'bday' <= to_char(now() - interval '18 years', 'YYYY-MM-DD') end);
 end $$;
 
 -- ─────────────────────────── client API ───────────────────────────
@@ -356,6 +373,7 @@ begin
     select text into other from public.answers where couple = m.couple and day = q.day and member = p.id;
   end if;
   return jsonb_build_object('me', m.id::text, 'lang', m.lang, 'tz', m.tz,
+    'spicy', private.spicy_on(m, p),
     'circle', not m.banned and exists (select 1 from public.app_config where key = 'community' and value = 'on'),
     'question', case when p.id is not null then jsonb_build_object('day', q.day, 'q', q.q, 'mine', mine,
       'ready', other is not null, 'theirs', case when mine is not null then other end) end, 'name', m.name, 'email', m.email, 'telegram', m.tg_id is not null,
@@ -652,7 +670,21 @@ begin
   delete from public.outbox where to_id in (m.id, p.id);
   -- Both get a new couple, so that both apps start from a clean copy.
   update public.docs set couple = case when author = m.id then a else b end where couple = m.couple;
-  update public.members set couple = case when id = m.id then a else b end where couple = m.couple;
+  update public.members set spicy = 0, couple = case when id = m.id then a else b end where couple = m.couple;
+end $$;
+
+-- The 18+ cards: p_level 0 to 3 stores a choice. Cards come only once both have chosen, up to the lower level.
+create or replace function public.app_spicy(p_init text, p_level int default null) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := private.me(p_init); p public.members := private.partner(m); l int;
+begin
+  if p_level = 0 then update public.members set spicy = 0 where id = m.id; end if;  -- always possible
+  if not private.spicy_on(m, p) then raise exception 'forbidden' using errcode = 'PT403'; end if;
+  if p_level between 0 and 3 then update public.members set spicy = p_level where id = m.id returning * into m; end if;
+  l := least(m.spicy, p.spicy);
+  return jsonb_build_object('mine', m.spicy, 'level', l, 'cards', coalesce((select jsonb_agg(c.x order by c.i)
+    from public.spicy_cards s cross join lateral jsonb_array_elements(s.levels) with ordinality c(x, i)
+    where c.i <= l and s.lang = case when exists (select 1 from public.spicy_cards where lang = m.lang) then m.lang else 'en' end), '[]'));
 end $$;
 
 -- After Google sign-in: the code that the person's Telegram hands to the bot.
@@ -739,7 +771,7 @@ declare m public.members := private.me(p_init);
 begin
   return jsonb_build_object(
     'account', jsonb_build_object('email', m.email, 'name', m.name, 'telegram_id', m.tg_id, 'language', m.lang, 'time_zone', m.tz, 'created', m.created_at,
-      'notifications', m.notify, 'circle_name', m.handle),
+      'notifications', m.notify, 'circle_name', m.handle, 'cards_18', m.spicy),
     'entries', (select coalesce(jsonb_agg(jsonb_build_object('type', coll, 'id', id, 'updated', updated_at, 'data', data - 'img') order by coll, updated_at), '[]')
       from public.docs where couple = m.couple and author = m.id and not deleted and coll <> 'photo'),
     'messages', (select coalesce(jsonb_agg(jsonb_build_object('sent', created_at, 'type', kind, 'text', text) order by id), '[]')
@@ -1123,6 +1155,21 @@ begin
     from public.members m join public.members p on p.couple = m.couple and p.id <> m.id cross join (values ('month'), ('morning')) x(kind)
     where m.id = any(who) and case x.kind when 'month' then extract(day from m.reminded) = 1 and private.wants(m.notify, 'duo')
       else m.notify->>'morning' = 'true' and private.wants(m.notify, 'morning') end);
+end $$;
+
+-- The owner's switch of the 18+ cards. Every argument is optional; returns the state.
+create or replace function public.bot_spicy(p_on boolean default null, p_block text default null, p_cards jsonb default null) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+begin
+  if p_cards is not null then
+    insert into public.spicy_cards(lang, levels) select key, value from jsonb_each(p_cards) on conflict (lang) do update set levels = excluded.levels;
+  end if;
+  insert into public.app_config(key, value) values ('spicy', 'off'),
+    ('spicy_block', 'AE AF BD BH BN CN DZ EG ID IQ IR JO KP KW LB LY MR MV MY OM PK PS QA SA SD SO SY YE') on conflict (key) do nothing;
+  update public.app_config set value = case when p_on then 'on' else 'off' end where key = 'spicy' and p_on is not null;
+  update public.app_config set value = p_block where key = 'spicy_block' and p_block is not null;
+  return jsonb_build_object('on', (select value = 'on' from public.app_config where key = 'spicy'),
+    'block', (select value from public.app_config where key = 'spicy_block'), 'cards', (select count(*) from public.spicy_cards));
 end $$;
 
 -- Reported posts for the moderator, each new report once.

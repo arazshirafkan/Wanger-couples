@@ -51,7 +51,7 @@ def rpc(url):
     import psycopg
     from devserver import call
     with psycopg.connect(url, autocommit=True) as c:
-        c.execute("truncate docs, members, invites, link_codes, tg_pending, outbox, questions_sent, answers, app_config, departures, messages, push_subs, circles, circle_members, posts, hearts, reports, blocks, poll_votes; delete from auth.users")
+        c.execute("truncate docs, members, invites, link_codes, tg_pending, outbox, questions_sent, answers, app_config, departures, messages, push_subs, circles, circle_members, posts, hearts, reports, blocks, poll_votes, spicy_cards; delete from auth.users")
 
     def run(fn, role=None, uid=None, **a):
         if fn.startswith("app_") and uid:

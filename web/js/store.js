@@ -50,8 +50,8 @@ export async function load() {
     docs = new Map(); since = 0; store.couple = ""; epoch++;
     return load();
   }
-  const state = () => JSON.stringify([store.partner, store.couple, store.unread, store.push, store.question, store.circle]), before = state();
-  Object.assign(store, { me: r.me, couple: r.couple, partner: r.partner, bot: r.bot, serverLang: r.lang, email: r.email, name: r.name, telegram: r.telegram, notify: r.notify || {}, unread: r.unread || 0, seen: r.seen, push: r.push, tz: r.tz, circle: !!r.circle, question: r.question });
+  const state = () => JSON.stringify([store.partner, store.couple, store.unread, store.push, store.question, store.circle, store.spicy]), before = state();
+  Object.assign(store, { me: r.me, couple: r.couple, partner: r.partner, bot: r.bot, serverLang: r.lang, email: r.email, name: r.name, telegram: r.telegram, notify: r.notify || {}, unread: r.unread || 0, seen: r.seen, push: r.push, tz: r.tz, circle: !!r.circle, spicy: !!r.spicy, question: r.question });
   since = r.now;
   if (apply(r.docs) || before !== state()) changed();
 }
@@ -103,6 +103,7 @@ export const exportData = () => rpc("app_export", {});
 export async function answer(text) { await rpc("app_answer", { p_text: text }); await load(); }
 export const answers = () => rpc("app_answers", {});
 /** Both throw ApiError; the rows arrive with the next load. */
+export const spicyCards = (level = null) => rpc("app_spicy", { p_level: level });
 export async function need(kind, text = "") { await rpc("app_need", { p_kind: kind, p_text: text }); await load(); }
 export async function needReply(id, re) { await rpc("app_need_reply", { p_id: id, p_re: re }); await load(); }
 export const letterText = id => rpc("app_letter", { p_id: id });

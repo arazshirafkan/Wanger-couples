@@ -869,5 +869,14 @@
  "chal7": "Caminen seis mil pasos el mismo día y comparen.",
  "chal8": "Elijan una película para el otro. Sin quejas hasta el final.",
  "chal9": "Planeen el viaje de sus sueños con un presupuesto imaginario.",
- "chal10": "Mándense un audio de buenos días tres días seguidos."
+ "chal10": "Mándense un audio de buenos días tres días seguidos.",
+ "spicyT": "Solo nosotros · 18+",
+ "spicyS": "Cartas más íntimas, solo si los dos quieren.",
+ "spicyP": "Se abre solo cuando los dos, mayores de 18, han elegido un nivel. Cuenta el más bajo. A tu pareja no se le avisa de que elegiste y no hay notificaciones. Solo se guarda el nivel elegido, nunca las cartas que sacas. Puedes apagarlo cuando quieras.",
+ "spicy0": "Apagado",
+ "spicy1": "Romántico",
+ "spicy2": "Juguetón",
+ "spicy3": "Ardiente",
+ "spicyWait": "Tu elección está guardada. Se abre si tu pareja también elige. Hablarlo o no depende de ti.",
+ "spicyRule": "Saltar siempre está bien. Paren cuando uno de los dos quiera."
 }

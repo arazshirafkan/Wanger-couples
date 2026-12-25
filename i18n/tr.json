@@ -869,5 +869,14 @@
  "chal7": "Aynı gün altı bin adım atıp karşılaştırın.",
  "chal8": "Birbirinize film seçin. Sonuna kadar şikâyet yok.",
  "chal9": "Hayalî bir bütçeyle rüya gibi bir gezi planlayın.",
- "chal10": "Üç gün üst üste birbirinize sesli günaydın gönderin."
+ "chal10": "Üç gün üst üste birbirinize sesli günaydın gönderin.",
+ "spicyT": "Sadece ikimiz · 18+",
+ "spicyS": "Daha yakın kartlar, yalnızca ikiniz de isterseniz.",
+ "spicyP": "Yalnızca ikiniz de 18 yaşından büyükseniz ve ikiniz de bir düzey seçtiyseniz açılır. Düşük olan düzey geçerlidir. Seçim yaptığın partnerine söylenmez ve bildirim gitmez. Yalnızca seçtiğin düzey saklanır, çektiğin kartlar değil. İstediğin an kapatabilirsin.",
+ "spicy0": "Kapalı",
+ "spicy1": "Romantik",
+ "spicy2": "Oyunbaz",
+ "spicy3": "Ateşli",
+ "spicyWait": "Seçimin kaydedildi. Partnerin de seçerse açılır. Ona söyleyip söylememek sana kalmış.",
+ "spicyRule": "Geçmek her zaman serbest. Biriniz istediği an durun."
 }

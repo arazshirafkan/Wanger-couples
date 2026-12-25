@@ -869,5 +869,14 @@
  "chal7": "Geht am selben Tag sechstausend Schritte und vergleicht.",
  "chal8": "Sucht füreinander einen Film aus. Kein Meckern bis zum Ende.",
  "chal9": "Plant eine Traumreise mit einem Fantasiebudget.",
- "chal10": "Schickt euch drei Tage hintereinander einen gesprochenen Morgengruß."
+ "chal10": "Schickt euch drei Tage hintereinander einen gesprochenen Morgengruß.",
+ "spicyT": "Nur wir zwei · 18+",
+ "spicyS": "Innigere Karten, nur wenn ihr beide wollt.",
+ "spicyP": "Es öffnet sich nur, wenn ihr beide über 18 seid und beide eine Stufe gewählt habt. Die niedrigere zählt. Dein Schatz erfährt nicht, dass du gewählt hast, und es gibt keine Mitteilungen. Gespeichert wird nur deine Stufe, nie die gezogenen Karten. Du kannst es jederzeit ausschalten.",
+ "spicy0": "Aus",
+ "spicy1": "Romantisch",
+ "spicy2": "Verspielt",
+ "spicy3": "Heiß",
+ "spicyWait": "Deine Wahl ist gespeichert. Es öffnet sich, wenn dein Schatz auch wählt. Ob du darüber sprichst, entscheidest du.",
+ "spicyRule": "Überspringen ist immer in Ordnung. Hört auf, sobald eine Person es möchte."
 }

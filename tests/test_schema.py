@@ -1,4 +1,6 @@
+import json
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
@@ -51,7 +53,7 @@ def test_telegram_identity_is_verified(rpc, pair):
 
 
 def test_public_roles_reach_nothing_else(rpc, url, people):
-    tables = "docs members invites link_codes tg_pending outbox answers questions_sent app_config departures messages push_subs circles circle_members posts hearts reports blocks poll_votes".split()
+    tables = "docs members invites link_codes tg_pending outbox answers questions_sent app_config departures messages push_subs circles circle_members posts hearts reports blocks poll_votes spicy_cards".split()
     with psycopg.connect(url) as c:
         assert {r[0] for r in c.execute("select tablename from pg_tables where schemaname = 'public'")} == set(tables)
     for role in ("anon", "authenticated"):
@@ -651,6 +653,42 @@ def test_games(rpc, url, pair):
     assert docs(rpc, a)["game", "ttt"]["data"]["b"] == "xo-------"
     rpc("app_unpair", uid=a)
     assert ("game", "ttt") not in docs(rpc, a)
+
+
+def test_adult_cards(rpc, url, pair, monkeypatch):
+    import devserver
+    (a, a_id), (b, b_id) = pair
+    grown, on = {"bday": "1990-01-01"}, lambda uid: rpc("app_load", uid=uid)["spicy"]
+    put(rpc, a, "meta", f"u{a_id}", **grown)
+    put(rpc, b, "meta", f"u{b_id}", bday=f"{time.gmtime().tm_year - 17}-01-01")
+    assert rpc("bot_spicy", p_cards={"en": [["one"], ["two"], ["three"]]})["on"] is False
+    assert not on(a)
+    fails("forbidden", rpc, "app_spicy", uid=a, p_level=1)                    # off until the owner says so
+    assert rpc("bot_spicy", p_on=True)["on"] and rpc("bot_spicy")["on"]
+    assert not on(a) and not on(b)                                            # one of them is 17
+    put(rpc, b, "meta", f"u{b_id}")
+    assert not on(a)                                                          # or has no birthday
+    put(rpc, b, "meta", f"u{b_id}", **grown)
+    assert on(a) and on(b)
+    for country in ("IR", "XX", "T1", ""):
+        monkeypatch.setitem(devserver.COUNTRY, "cf-ipcountry", country)
+        assert not on(a)
+    monkeypatch.setitem(devserver.COUNTRY, "cf-ipcountry", "US")
+
+    kinds(rpc, 2)
+    assert rpc("app_spicy", uid=a, p_level=3) == {"mine": 3, "level": 0, "cards": []}
+    assert rpc("app_spicy", uid=b) == {"mine": 0, "level": 0, "cards": []} and kinds(rpc, 2) == []  # nobody is told
+    assert "cards_18" not in json.dumps(rpc("app_load", uid=b))
+    assert rpc("app_spicy", uid=b, p_level=2) == {"mine": 2, "level": 2, "cards": [["one"], ["two"]]}
+    assert rpc("app_spicy", uid=a)["level"] == 2
+    assert rpc("app_spicy", uid=a, p_level=0)["cards"] == [] and rpc("app_spicy", uid=b)["cards"] == []
+    rpc("app_spicy", uid=a, p_level=1)
+    rpc("bot_spicy", p_on=False)
+    fails("forbidden", rpc, "app_spicy", uid=a)
+    fails("forbidden", rpc, "app_spicy", uid=a, p_level=0)
+    rpc("app_unpair", uid=a)
+    with psycopg.connect(url) as c:
+        assert c.execute("select sum(spicy) from members").fetchone()[0] == 0  # a yes is meant for one person
 
 
 def test_weekly_poll(rpc, url, pair):

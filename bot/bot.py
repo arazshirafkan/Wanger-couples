@@ -6,6 +6,8 @@ import hmac
 import json
 import logging
 import os
+import re
+from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -361,6 +363,19 @@ async def moderate(u: Update, c: ContextTypes.DEFAULT_TYPE):
         pass
 
 
+async def spicy(u: Update, c: ContextTypes.DEFAULT_TYPE):
+    """/spicy, /spicy on, /spicy off, /spicy block IR SA, /spicy allow IR: the owner's switch of the 18+ cards."""
+    if not ADMIN or u.effective_user.id != ADMIN:
+        return
+    db, (action, *codes) = c.bot_data["db"], [a.lower() for a in c.args] or [""]
+    codes = {x.upper() for x in codes if re.fullmatch("[a-z]{2}", x)}
+    s = await db.rpc("bot_spicy", **({"p_on": action == "on"} if action in ("on", "off") else {}))
+    if action in ("block", "allow") and codes:
+        now = set(s["block"].split())
+        s = await db.rpc("bot_spicy", p_block=" ".join(sorted(now | codes if action == "block" else now - codes)))
+    await send(c.bot, ADMIN, f"🔥 18+ cards: {'ON' if s['on'] else 'OFF'}\nBlocked countries: {s['block'] or '-'}\n\n/spicy on\n/spicy off\n/spicy block IR SA\n/spicy allow IR")
+
+
 async def on_error(update, c: ContextTypes.DEFAULT_TYPE):
     log.error("unhandled error", exc_info=c.error)
 
@@ -383,6 +398,7 @@ async def setup(app: Application):
             await app.bot.set_my_commands([("need", t(lang, "needT")), ("mood", t(lang, "share")), ("miss", t(lang, "missT"))], language_code=lang)
         except TelegramError as e:
             log.warning("commands: %s", e)
+    await db.rpc("bot_spicy", p_cards=json.loads((Path(__file__).parent / "spicy.json").read_text("utf-8")))  # the switch stays as it is
     private, public = vapid_keys()
     app.bot_data["vapid"] = await db.rpc("bot_vapid", p_private=private, p_public=public)  # the stored pair, if there is one
 
@@ -400,6 +416,7 @@ def main():
     private = filters.ChatType.PRIVATE
     app.add_handler(CommandHandler(["start", "invite"], start, filters=private & filters.UpdateType.MESSAGE))
     app.add_handler(CommandHandler(["mood", "need", "miss"], quick, filters=private & filters.UpdateType.MESSAGE))
+    app.add_handler(CommandHandler("spicy", spicy, filters=private & filters.UpdateType.MESSAGE))
     app.add_handler(CallbackQueryHandler(tap, pattern="^x_"))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & private & filters.UpdateType.MESSAGE, answer))
     app.add_handler(CallbackQueryHandler(link, pattern=f"^{LINK}"))

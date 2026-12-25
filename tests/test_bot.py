@@ -32,8 +32,15 @@ def test_languages():
     keys = json.loads((ROOT / "web/lang/en.json").read_text("utf-8"))
     used = set(re.findall(r"""\bt\(\s*"(\w+)\"""", web)) | set(re.findall(r'"(\w+)"', web)) | set(re.findall(r"\b(\w+):", web))
     assert not {k for k in re.findall(r'\bt\("(\w+)"[,)]', web) if k not in keys}
-    computed = {"i1s", "i2s", "i3s", "i4s", "privacyText", "termsText", "privacyMore"} | {k for k in keys if re.fullmatch(r"(q|g|o|idea|cs|truth|dare|likely|rather|joke|chal)\d+|(words|time|gifts|help|touch)[12]|m_\w+", k) or k.startswith(("k_", "kt_", "a_", "z_", "l_", "sh_")) or k.startswith("c_") or re.fullmatch("(tod|ttt|likely|rather|joke)[TS]", k) or k.endswith(("Tip", "Body", "Help"))}
+    computed = {"i1s", "i2s", "i3s", "i4s", "privacyText", "termsText", "privacyMore"} | {k for k in keys if re.fullmatch(r"(q|g|o|idea|cs|truth|dare|likely|rather|joke|chal)\d+|(words|time|gifts|help|touch)[12]|m_\w+", k) or k.startswith(("k_", "kt_", "a_", "z_", "l_", "sh_")) or k.startswith("c_") or re.fullmatch("(tod|ttt|likely|rather|joke|spicy)[TS]|spicy[0-3]", k) or k.endswith(("Tip", "Body", "Help"))}
     assert not set(keys) - used - computed, "texts that nothing shows"
+
+
+def test_adult_cards():
+    cards = json.loads((ROOT / "bot/spicy.json").read_text("utf-8"))
+    assert set(cards) == set(texts.TEXTS)
+    assert all([len(level) for level in levels] == [8, 8, 8] and all(sum(levels, [])) for levels in cards.values())
+    assert not any(cards["en"][2][0] in f.read_text("utf-8") for f in (ROOT / "web").rglob("*.js*"))  # never on the public site
 
 
 def test_pick():
@@ -327,6 +334,18 @@ def test_buttons_and_morning(rpc, people, monkeypatch):
         await bot.deliver(c)
         said_all = "\n".join(m for i, m in b.sent if i == 2)
         assert "Cramps, Own <b>words</b>" in said_all and "sealed a letter" in said_all and "secret" not in said_all
+
+        monkeypatch.setattr(bot, "ADMIN", 7)
+
+        async def owner(who, *args):
+            b.sent.clear()
+            await bot.spicy(NS(effective_user=NS(id=who)), NS(bot=b, bot_data=c.bot_data, args=list(args)))
+            return b.sent[-1][1] if b.sent else ""
+        assert await owner(1, "on") == "" and "OFF" in await owner(7)          # only the owner
+        assert "ON" in await owner(7, "on") and " IR " in await owner(7)
+        assert " IR " not in (await owner(7, "allow", "ir")).split("/spicy")[0]
+        assert " TR " in await owner(7, "block", "TR", "nonsense") and "OFF" in await owner(7, "off")
+
         import psycopg
         with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
             conn.execute("update members set seen_at = null")
