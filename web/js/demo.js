@@ -29,7 +29,14 @@ export function fakeServer() {
   const server = {
     app_load: () => { const docs = loaded ? loadedNeeds.splice(0) : rows; loaded = true; return { me: "1", couple: "demo", now, bot: "demo_bot", lang: null, email: "you@gmail.com", notify: {}, unread: 1, seen: now, push: "", tz: "-", circle: true, question: { ...question }, partner: { id: "2", name: "Nika", tz: "Europe/Berlin" }, docs }; },
     app_chat: a => ({ now, msgs: a.p_since || a.p_before ? [] : talk, read: 2, seen: Date.now() }),
-    app_send: () => ({ id: Date.now(), ts: Date.now() }), app_put: () => Date.now(), app_invite: () => "DEMOCODE2345",
+    app_send: () => ({ id: Date.now(), ts: Date.now() }), app_put: a => {
+      if (a.p_id === "ttt" && a.p_data.next === "2" && !a.p_data.win) {  // the other one answers with any free square
+        const b = [...a.p_data.b], free = b.map((x, i) => x === "-" ? i : -1).filter(i => i >= 0);
+        b[free[Math.floor(Math.random() * free.length)]] = a.p_data.x === "2" ? "x" : "o";
+        loadedNeeds.push({ ...row("game", "ttt", { ...a.p_data, b: b.join(""), next: "1" }), u: Date.now() + 1 });
+      }
+      return Date.now();
+    }, app_invite: () => "DEMOCODE2345",
     app_need: a => { loadedNeeds.push(row("need", "n" + ++next, { k: a.p_kind, text: a.p_text, ts: Date.now() }, "1")); }, app_need_reply: a => { const d = rows.find(r => r.id === a.p_id); loadedNeeds.push({ ...d, u: Date.now(), data: { ...d.data, re: a.p_re, at: Date.now() } }); return true; },
     app_letter: () => "If you are reading this, a month has passed and I still think of you first thing in the morning.",
     app_poll: a => { if (a.p_choice !== null) vote = a.p_choice; return { q: 3, mine: vote, theirs: vote === null ? null : 1, counts: vote === null ? null : [41, 63, 22] }; }, app_recap: () => ({ messages: 128, answers: 6 }),

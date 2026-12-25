@@ -52,6 +52,7 @@
 "pill": "⏰ Tu recordatorio diario",
 "done": "Hecho ✅",
 "gone": "Esta ya tiene respuesta.",
+"game": "🎮 {name} ya jugó. ¡Te toca!",
 "menu": "Nosotros",
 "bday": "Cumpleaños de {name}",
 "questions": [

@@ -13,13 +13,16 @@ const partner = () => esc(nameFor(store.partner.id));
 
 // ───────── quizzes: "know1" and "know2" hold {a: own answers, g: guesses about the partner}, "love" holds {a}
 const LOVE = ["words", "time", "gifts", "help", "touch"], LOVE_EMOJI = { words: "💬", time: "⏳", gifts: "🎁", help: "🤲", touch: "🫂" };
+/** Quizzes where both answer for themselves and guess the other: which pair is question i. */
+const PAIR = { know1: i => "g" + i, know2: i => "g" + (i + 8), rather: i => "rather" + i };
 /** Every pair of the five once; each one's two texts take turns. */
 const PAIRS = [[0, 1], [2, 3], [4, 0], [1, 2], [3, 4], [0, 2], [1, 3], [2, 4], [3, 0], [4, 1]].map(([a, b], i) => [LOVE[a], LOVE[b], 1 + (i > 4)]);
 const answersOf = (quiz, who) => one("quiz", `${quiz}_${who}`);
 
-export function quizSheet() {
+/** only: one quiz without the menu */
+export function quizSheet(only) {
   if (!store.partner) return need("needPartner");
-  const s = sheet(t("quizT"), `<div id="qz"></div>`, null, "", true), root = $("#qz", s);
+  const s = sheet(t(only ? only + "T" : "quizT"), `<div id="qz"></div>`, null, "", true), root = $("#qz", s);
   const menu = () => {
     const mark = q => answersOf(q, store.me) ? answersOf(q, store.partner.id) ? "✅" : "⏳" : "";
     root.innerHTML = [["know1", "🎯", t("know"), `${t("round", { n: n(1) })} · ${t("knowS")}`], ["know2", "🎯", t("know"), `${t("round", { n: n(2) })} · ${t("knowS")}`], ["love", "💞", t("loveQ"), t("loveQS")]]
@@ -27,17 +30,17 @@ export function quizSheet() {
   };
   const open = q => answersOf(q, store.me) ? result(q) : play(q);
   const play = q => {
-    const know = q !== "love", list = know ? Array.from({ length: 8 }, (_, i) => parts("g" + (i + 1 + (q === "know2" ? 8 : 0)))) : PAIRS.map(([a, b, v]) => [t(a + v), t(b + v)]);
+    const know = !!PAIR[q], who = q === "likely", list = know ? Array.from({ length: 8 }, (_, i) => parts(PAIR[q](i + 1))) : who ? Array(8).fill([t("you"), nameFor(store.partner.id)]) : PAIRS.map(([a, b, v]) => [t(a + v), t(b + v)]);
     const a = [], g = [];
     const step = () => {
       const i = g.length < a.length && know ? g.length : a.length, guess = know && g.length < a.length;
       if (i === list.length) return save();
-      root.innerHTML = `<div class="bar3"><i style="width:${(know ? a.length + g.length : a.length) / (list.length * (know ? 2 : 1)) * 100}%"></i></div><h1 class="ask mid">${guess ? t("guessFor", { name: partner() }) : know ? t("you") : t("loveQ")}</h1><div class="duel${guess ? " alt" : ""}">${list[i].map((x, k) => `<button data-k="${k}">${esc(x)}</button>`).join("")}</div>`;
+      root.innerHTML = `<div class="bar3"><i style="width:${(know ? a.length + g.length : a.length) / (list.length * (know ? 2 : 1)) * 100}%"></i></div><h1 class="ask mid">${guess ? t("guessFor", { name: partner() }) : know ? t("you") : who ? t("likely" + (i + 1)) : t("loveQ")}</h1><div class="duel${guess ? " alt" : ""}">${list[i].map((x, k) => `<button data-k="${k}">${esc(x)}</button>`).join("")}</div>`;
       root.querySelectorAll("[data-k]").forEach(b => { b.onclick = () => { (guess ? g : a).push(+b.dataset.k); buzz(); step(); }; });
     };
     const save = async () => {
       root.innerHTML = `<div class="spin mid"></div>`;
-      if (await attempt(async () => { await put("quiz", `${q}_${store.me}`, know ? { a, g } : { a }); await load(); })) result(q); else menu();
+      if (await attempt(async () => { await put("quiz", `${q}_${store.me}`, know ? { a, g } : { a }); await load(); })) result(q); else if (only) s.close(); else menu();
     };
     step();
   };
@@ -47,13 +50,16 @@ export function quizSheet() {
       const bars = (row, name) => { const c = Object.fromEntries(LOVE.map(k => [k, 0])); PAIRS.forEach((p, i) => { c[p[row.a[i]]]++; }); return `<section class="card"><b class="h"><bdi>${name}</bdi></b>${[...LOVE].sort((x, y) => c[y] - c[x]).map(k => `<div class="bar2"><i style="width:${c[k] / 4 * 100}%"></i><b>${LOVE_EMOJI[k]} ${t("l_" + k)}</b></div>`).join("")}</section>`; };
       root.innerHTML = bars(me, t("you")) + (they ? bars(they, partner()) : `<p class="mute mid">${t("quizWait", { name: partner() })}</p>`) + again;
     } else if (!they) root.innerHTML = `<p class="mid">${t("quizWait", { name: partner() })}</p>${again}`;
-    else {
-      const off = q === "know2" ? 8 : 0, hits = (g, a) => g.filter((x, i) => x === a[i]).length, cell = (g, a, i) => `<span>${g[i] === a[i] ? "✅" : "❌"} ${esc(parts("g" + (i + 1 + off))[a[i]])}</span>`;
+    else if (q === "likely") {  // "me" there and "you" here are the same person
+      const same = me.a.map((x, i) => x !== they.a[i]);
+      root.innerHTML = `<section class="card mid"><h2>${t("likelySame", { a: n(same.filter(Boolean).length), b: n(8) })}</h2></section><div class="group score">${me.a.map((x, i) => `<div class="item"><span>${t("likely" + (i + 1))}</span><span>${same[i] ? `✅ ${x ? partner() : t("you")}` : `❌ ${t("you")}: <bdi>${x ? partner() : t("you")}</bdi><br><bdi>${partner()}</bdi>: <bdi>${they.a[i] ? t("you") : partner()}</bdi>`}</span></div>`).join("")}</div>${again}`;
+    } else {
+      const hits = (g, a) => g.filter((x, i) => x === a[i]).length, cell = (g, a, i) => `<span>${g[i] === a[i] ? "✅" : "❌"} ${esc(parts(PAIR[q](i + 1))[a[i]])}</span>`;
       root.innerHTML = `<section class="card mid"><h2>${t("youGuess", { a: n(hits(me.g, they.a)), b: n(8) })}</h2><h2>${t("theyGuess", { name: partner(), a: n(hits(they.g, me.a)), b: n(8) })}</h2></section><div class="group score"><div class="item"><b>${partner()}</b><b>${t("you")}</b></div>${me.a.map((_, i) => `<div class="item">${cell(me.g, they.a, i)}${cell(they.g, me.a, i)}</div>`).join("")}</div>${again}`;
     }
   };
   root.onclick = e => { const b = e.target.closest("[data-q],[data-again]"); if (b) b.dataset.q ? open(b.dataset.q) : play(b.dataset.again); };
-  menu();
+  if (only) open(only); else menu();
 }
 
 // ───────── weekly poll

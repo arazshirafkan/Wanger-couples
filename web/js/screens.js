@@ -11,6 +11,7 @@ import { circleCard, circleOpen, circlePage } from "./circle.js";
 import { ringOf, ringPage } from "./ring.js";
 import { bodyCard, askedCards, needCard, needTap, pausedCard, pillCard, resume, shareSheet, tookPill } from "./need.js";
 import { farCard, farSheet, hubCard, ideaSheet, letterSheet, listSheet } from "./duo.js";
+import { gamesSheet } from "./games.js";
 import { calmSheet, pollSheet, quizSheet, recapSheet } from "./play.js";
 import { settingsPage } from "./settings.js";
 
@@ -151,11 +152,11 @@ export function render() {
 }
 const setTab = tab => { ui.tab = tab; ui.mq = ui.aq = ""; if (tab !== "status") ui.draft = null; render(); scrollTo(0, 0); };
 /** Where a notification leads. */
-export function openPage(go) { if (go === "chat") { if (store.partner) openChat(render); } else if (go === "circle") { if (circleOpen()) circlePage(); } else if (["letters", "quiz", "lists", "recap"].includes(go)) DO[go](); else if (PAGES[go]) { document.querySelectorAll(".shade").forEach(x => x.close?.()); setTab(go); } }
+export function openPage(go) { if (go === "chat") { if (store.partner) openChat(render); } else if (go === "circle") { if (circleOpen()) circlePage(); } else if (["letters", "quiz", "lists", "recap", "games"].includes(go)) DO[go](); else if (PAGES[go]) { document.querySelectorAll(".shade").forEach(x => x.close?.()); setTab(go); } }
 const redraft = () => { $("#cur").innerHTML = current(); $("#mg").innerHTML = moodGrid(); $("#ag").innerHTML = actGrid(); buzz(); };
 
 const DO = {
-  quiz: quizSheet, poll: pollSheet, lists: () => listSheet(), ideas: ideaSheet, letters: letterSheet, recap: () => recapSheet(), far: farSheet, calm: calmSheet, shareS: shareSheet, resume, pill: tookPill,
+  games: gamesSheet, quiz: () => quizSheet(), poll: pollSheet, lists: () => listSheet(), ideas: ideaSheet, letters: letterSheet, recap: () => recapSheet(), far: farSheet, calm: calmSheet, shareS: shareSheet, resume, pill: tookPill,
   settings: () => settingsPage(render), note: sheets.noteSheet, ring: () => ringPage(render), miss: sheets.miss, question: sheets.questionSheet, answers: sheets.pastAnswers, circle: () => circlePage(), invite: sheets.invite, chat: () => openChat(render),
   cycle: () => cycle.cycleSheet(), cStart: b => { b.disabled = true; cycle.startToday().then(() => { b.disabled = false; }); }, cEnd: () => cycle.endToday(), cLog: () => cycle.daySheet(), manMood: () => sheets.manageSheet("mood", MOODS, render), manAct: () => sheets.manageSheet("act", ACTS, render),
   event: () => sheets.eventSheet(), entry: () => sheets.diarySheet(), snap: sheets.snapSheet,

@@ -24,7 +24,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines contain the bot token
 log = logging.getLogger("bot")
 
-PAGES = {"chat": "chat", "diary": "diary", "events": "events", "reply": "circle", "letter": "letters", "letteropen": "letters", "quiz": "quiz", "wish": "lists", "month": "recap", "question": "home"}  # the page that a web notification opens
+PAGES = {"chat": "chat", "diary": "diary", "events": "events", "reply": "circle", "letter": "letters", "letteropen": "letters", "quiz": "quiz", "game": "games", "wish": "lists", "month": "recap", "question": "home"}  # the page that a web notification opens
 LINK = "g_"  # start parameter of an account link code
 REQUIRED = ("BOT_TOKEN", "APP_URL", "SUPABASE_URL", "SUPABASE_SERVICE_KEY")
 QUESTION_HOUR = int(os.getenv("QUESTION_HOUR") or 20)

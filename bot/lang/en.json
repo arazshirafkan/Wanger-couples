@@ -52,6 +52,7 @@
 "pill": "⏰ Your daily reminder",
 "done": "Done ✅",
 "gone": "This one has already been answered.",
+"game": "🎮 {name} has played. It's your turn!",
 "menu": "Us",
 "bday": "{name}'s birthday",
 "questions": [

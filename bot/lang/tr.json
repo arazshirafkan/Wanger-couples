@@ -52,6 +52,7 @@
 "pill": "⏰ Günlük hatırlatman",
 "done": "Tamam ✅",
 "gone": "Buna zaten yanıt verildi.",
+"game": "🎮 {name} oynadı. Sıra sende!",
 "menu": "Biz",
 "bday": "Doğum günü: {name}",
 "questions": [

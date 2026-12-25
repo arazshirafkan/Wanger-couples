@@ -52,6 +52,7 @@
 "pill": "⏰ Seu lembrete diário",
 "done": "Feito ✅",
 "gone": "Este já foi respondido.",
+"game": "🎮 {name} jogou. É a sua vez!",
 "menu": "Nós",
 "bday": "Aniversário de {name}",
 "questions": [

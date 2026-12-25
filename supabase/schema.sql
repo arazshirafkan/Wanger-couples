@@ -315,7 +315,8 @@ declare me text := m.id::text; d public.docs; ok boolean;
 begin
   ok := case
     when p_coll in ('status', 'cycle', 'miss', 'note', 'priv', 'body', 'place') then p_id = me
-    when p_coll = 'quiz' then p_id in ('know1_' || me, 'know2_' || me, 'love_' || me)
+    when p_coll = 'quiz' then p_id in ('know1_' || me, 'know2_' || me, 'love_' || me, 'likely_' || me, 'rather_' || me)
+    when p_coll = 'game' then p_id in ('ttt', 'chal')  -- both write these
     when p_coll = 'log' then p_id ~ ('^' || me || '_[0-9]{4}-[0-9]{2}-[0-9]{2}$')
     when p_coll = 'meta' then p_id in ('couple', 'u' || me)
     when p_coll = 'streak' then p_id = 'couple'
@@ -369,7 +370,7 @@ end $$;
 create or replace function private.put(m public.members, p_coll text, p_id text, p_data jsonb) returns float8
 language plpgsql set search_path = '' as $$
 declare p public.members := private.partner(m); old public.docs; cur public.docs; fresh boolean; msg jsonb; k text := p_coll;
-        pref text := case when p_coll = 'note' then 'status' when p_coll = 'body' then 'cycle' when p_coll in ('letter', 'quiz', 'wish') then 'duo' else p_coll end;
+        pref text := case when p_coll = 'note' then 'status' when p_coll = 'body' then 'cycle' when p_coll in ('letter', 'quiz', 'wish', 'game') then 'duo' else p_coll end;
 begin
   perform private.check_target(m, p_coll, p_id);
   if jsonb_typeof(p_data) is distinct from 'object' then raise exception 'bad_data' using errcode = 'PT400'; end if;
@@ -435,13 +436,14 @@ begin
         then jsonb_build_object('title', p_data->'title', 'icon', p_data->'icon')
       when p_coll = 'body' and p_data->>'day' is distinct from old.data->>'day' and jsonb_typeof(p_data->'sym') = 'array' then jsonb_build_object('sym', p_data->'sym')
       when p_coll = 'letter' then jsonb_build_object('open', p_data->'open')
+      when p_coll = 'game' and p_data->>'next' = p.id::text and (p.seen_at is null or p.seen_at < now() - interval '1 minute') then '{}'::jsonb  -- not while both are playing
       when p_coll = 'wish' and fresh and p_data->>'kind' = 'shop' then jsonb_build_object('text', p_data->'text') end;
   elsif p.id is not null and p_coll = 'quiz' and old.id is null and private.wants(p.notify, pref) then
     msg := '{}';  -- the answers stay hidden, the news does not
   end if;
   if msg is not null then
     if p_coll = 'miss' then update public.members set miss_at = now() where id = m.id; end if;
-    if p_coll in ('status', 'note', 'body', 'quiz') then  -- only the latest one matters
+    if p_coll in ('status', 'note', 'body', 'quiz', 'game') then  -- only the latest one matters
       delete from public.outbox where to_id = p.id and from_id = m.id and kind = k;
     end if;
     perform private.tell(p, m.id, p_coll, msg);
@@ -643,7 +645,7 @@ begin
   select * into m from public.members where id = m.id;
   p := private.partner(m);
   if p.id is null then return; end if;
-  delete from public.docs where couple = m.couple and (deleted or (coll in ('meta', 'streak') and id = 'couple') or coll in ('need', 'letter', 'quiz'));
+  delete from public.docs where couple = m.couple and (deleted or (coll in ('meta', 'streak') and id = 'couple') or coll in ('need', 'letter', 'quiz', 'game'));
   delete from public.messages where couple = m.couple;
   delete from public.answers where couple = m.couple;
   delete from public.questions_sent where couple = m.couple;

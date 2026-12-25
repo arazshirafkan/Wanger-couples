@@ -633,6 +633,26 @@ def test_quiz_answers_are_hidden_until_both_have_played(rpc, pair):
     fails("forbidden", put, rpc, a, "quiz", f"know1_{b_id}", a=[1])
 
 
+def test_games(rpc, url, pair):
+    (a, a_id), (b, b_id) = pair
+    put(rpc, a, "quiz", f"likely_{a_id}", a=[0])
+    fails("forbidden", put, rpc, a, "game", "poker", next=b_id)
+    kinds(rpc, 2)
+
+    def seen(ago):
+        with psycopg.connect(url, autocommit=True) as c:
+            c.execute(f"update members set seen_at = now() - interval '{ago}'")
+    seen("1 second")
+    put(rpc, a, "game", "ttt", b="x--------", next=b_id)
+    assert kinds(rpc, 2) == []                                                # both are playing: nothing to tell
+    seen("5 minutes")
+    put(rpc, b, "game", "ttt", b="xo-------", next=a_id)
+    assert kinds(rpc, 1) == [("game", {})] and kinds(rpc, 2) == []
+    assert docs(rpc, a)["game", "ttt"]["data"]["b"] == "xo-------"
+    rpc("app_unpair", uid=a)
+    assert ("game", "ttt") not in docs(rpc, a)
+
+
 def test_weekly_poll(rpc, url, pair):
     (a, _), (b, _) = pair
     r = rpc("app_poll", uid=a)

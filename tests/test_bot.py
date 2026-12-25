@@ -32,7 +32,7 @@ def test_languages():
     keys = json.loads((ROOT / "web/lang/en.json").read_text("utf-8"))
     used = set(re.findall(r"""\bt\(\s*"(\w+)\"""", web)) | set(re.findall(r'"(\w+)"', web)) | set(re.findall(r"\b(\w+):", web))
     assert not {k for k in re.findall(r'\bt\("(\w+)"[,)]', web) if k not in keys}
-    computed = {"i1s", "i2s", "i3s", "i4s", "privacyText", "termsText", "privacyMore"} | {k for k in keys if re.fullmatch(r"(q|g|o|idea|cs)\d+|(words|time|gifts|help|touch)[12]|m_\w+", k) or k.startswith(("k_", "kt_", "a_", "z_", "l_", "sh_")) or k.startswith("c_") or k.endswith(("Tip", "Body", "Help"))}
+    computed = {"i1s", "i2s", "i3s", "i4s", "privacyText", "termsText", "privacyMore"} | {k for k in keys if re.fullmatch(r"(q|g|o|idea|cs|truth|dare|likely|rather|joke|chal)\d+|(words|time|gifts|help|touch)[12]|m_\w+", k) or k.startswith(("k_", "kt_", "a_", "z_", "l_", "sh_")) or k.startswith("c_") or re.fullmatch("(tod|ttt|likely|rather|joke)[TS]", k) or k.endswith(("Tip", "Body", "Help"))}
     assert not set(keys) - used - computed, "texts that nothing shows"
 
 
@@ -327,6 +327,12 @@ def test_buttons_and_morning(rpc, people, monkeypatch):
         await bot.deliver(c)
         said_all = "\n".join(m for i, m in b.sent if i == 2)
         assert "Cramps, Own <b>words</b>" in said_all and "sealed a letter" in said_all and "secret" not in said_all
+        import psycopg
+        with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
+            conn.execute("update members set seen_at = null")
+        rpc("app_put", uid=a, p_coll="game", p_id="ttt", p_data={"next": b_id})
+        await bot.deliver(c)
+        assert b.sent[-1] == (2, texts.TEXTS["en"]["game"].format(name="Ali"))
         rpc("app_notify", uid=b_uid, p_notify={"morning": True})
         b.sent.clear()
         await bot.daily(c)

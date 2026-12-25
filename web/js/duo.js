@@ -6,10 +6,11 @@ import { all, letterText, mine, newId, one, put, remove, store, theirs } from ".
 import { $, attempt, choice, chosen, confirmBox, datePicker, esc, fmtDate, seg, sheet, toast } from "./ui.js";
 import { nameFor } from "./screens.js";
 import { eventSheet } from "./sheets.js";
+import { yourTurn } from "./games.js";
 
 const need = key => { toast(t(key)); return false; };
 export const HUB = [["quiz", "🎲", "quizT"], ["poll", "📊", "pollT"], ["lists", "📝", "listT"], ["ideas", "💡", "ideaT"], ["letters", "💌", "letterT"], ["recap", "🎞️", "recapT"], ["far", "🌍", "distT"], ["calm", "🕊️", "calmT"], ["shareS", "🔒", "shareT"]];
-export const hubCard = () => `<h3>${t("duoT")}</h3><div class="hub">${HUB.map(([go, e, key]) => `<button data-do="${go}"><span>${e}</span><b>${t(key)}</b>${go === "letters" && all("letter").some(ready) ? `<em class="pt"></em>` : ""}</button>`).join("")}</div>`;
+export const hubCard = () => `<h3>${t("duoT")}</h3><button class="card row gamec" data-do="games"><span class="big">🎮</span><span class="grow"><b>${t("gameT")}</b><small>${t(yourTurn() ? "tttTurn" : "gameS")}</small></span>${yourTurn() ? `<em class="pt"></em>` : icon("next", "flip")}</button><div class="hub">${HUB.map(([go, e, key]) => `<button data-do="${go}"><span>${e}</span><b>${t(key)}</b>${go === "letters" && all("letter").some(ready) ? `<em class="pt"></em>` : ""}</button>`).join("")}</div>`;
 
 // ───────── long distance
 const clock = zone => { try { return n(new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit" }).format()); } catch { return ""; } };
