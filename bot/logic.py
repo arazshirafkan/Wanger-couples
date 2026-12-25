@@ -67,7 +67,8 @@ def cycle_phase(cycle: dict, today: dt.date):
     length = min(45, max(21, int(cycle.get("len") or 28)))
     day = (today - dt.date.fromisoformat(cycle["start"])).days % length + 1
     ov = length - 14
-    key = ("period" if day <= 5 else "follicular" if day < ov else "ovulation" if day <= ov + 2
+    per = min(10, max(2, int(cycle.get("per") or 5)))
+    key = ("period" if day <= per else "follicular" if day < ov else "ovulation" if day <= ov + 2
            else "luteal" if day <= length - 5 else "pms")
     return day, length, key
 

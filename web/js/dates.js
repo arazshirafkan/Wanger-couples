@@ -57,8 +57,11 @@ export function nextOccurrence(e, now = today()) {
 
 /** Cycle estimate. Ovulation is counted back from the next period. */
 export function cyclePhase(c, now = today()) {
-  const len = Math.min(45, Math.max(21, Math.trunc(+c.len) || 28));
+  const len = Math.min(45, Math.max(21, Math.trunc(+c.len) || 28)), per = Math.min(10, Math.max(2, Math.trunc(+c.per) || 5));
   const day = ((daysBetween(c.start, now) % len) + len) % len + 1, ov = len - 14;
-  const key = day <= 5 ? "period" : day < ov ? "follicular" : day <= ov + 2 ? "ovulation" : day <= len - 5 ? "luteal" : "pms";
-  return { day, len, key };
+  const key = day <= per ? "period" : day < ov ? "follicular" : day <= ov + 2 ? "ovulation" : day <= len - 5 ? "luteal" : "pms";
+  return { day, len, per, key };
 }
+export const addDays = (s, k) => fromNum(num(s) + k);
+/** 0 = Sunday */
+export const weekday = s => ((num(s) + 4) % 7 + 7) % 7;

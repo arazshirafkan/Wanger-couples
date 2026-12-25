@@ -57,6 +57,8 @@ export const art = {
   create: () => svg(buddy(75, 82, .72, { mouth: "open", arms: [[-72, -40], [72, -40]] }), 150, 160, "art small"),
   paint: () => svg(`${buddy(160, 84, .75, { w: 1, eyes: "happy", arms: [[-72, 34], [80, -22]] })}<path d="M214 78l22-54" stroke="#c9a77d" stroke-width="7" stroke-linecap="round"/><path d="M233 30q-4-18 12-28 6 20-4 32z" fill="#f0706b"/>${heart(80, 40, 1.3)}`, 320, 160),
   empty: () => svg(`${buddy(80, 90, .75, { eyes: "dot", mouth: "o" })}`, 160, 170, "art small"),
+  phase: key => { const [eyes, mouth, w] = { period: ["dot", "o", 0], follicular: ["happy", "smile", 1], ovulation: ["star", "open", 0], luteal: ["dot", "smile", 1], pms: ["wink", "o", 0] }[key]; return `<g transform="translate(100 104) scale(.52)">${buddy(0, 0, 1, { eyes, mouth, w, legs: false, arms: [[-72, 30], [72, 30]] })}</g>`; },
+  missing: () => svg(`${bits}${buddy(195, 160, 1.3, { eyes: "happy", arms: [[-26, 40], [26, 40]], over: heart(0, 44, 2.6) })}`),
   logo: () => svg(`<circle cx="40" cy="40" r="40" fill="#ffe9e4"/>${buddy(28, 46, .36, { eyes: "happy", legs: false, arms: [[-60, 30], [60, 30]] })}${buddy(54, 46, .36, { w: 1, legs: false, arms: [[-60, 30], [60, 30]] })}`, 80, 80, "logo"),
 };
 
@@ -70,6 +72,11 @@ const I = {
   ring: `<circle cx="12" cy="15.5" r="5.5"/><path d="M9 2.5h6l2.5 3L12 10 6.5 5.5z"/>`, send: `<path d="M21 3L3 10.5l7 3 3 7zM10 13.5L21 3"/>`,
   gear: `<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>`, share: `<path d="M12 15V3M8 7l4-4 4 4M6 11H5v9h14v-9h-1"/>`,
   flame: `<path d="M12 3q6 5 6 11a6 6 0 0 1-12 0q0-3 2-5 1 2 2 2 2-3 2-8z"/>`, trash: `<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>`,
-  shield: `<path d="M12 3l8 3v6q0 6-8 9-8-3-8-9V6zM8.5 12l2.5 2.5 4.5-5"/>`, at: `<circle cx="12" cy="12" r="4"/><path d="M16 12q0 3 2.5 3T21 12a9 9 0 1 0-4 7.5"/>`, dots: `<path d="M5 12h.01M12 12h.01M19 12h.01"/>`,
+  shield: `<path d="M12 3l8 3v6q0 6-8 9-8-3-8-9V6zM8.5 12l2.5 2.5 4.5-5"/>`, at: `<circle cx="12" cy="12" r="4"/><path d="M16 12q0 3 2.5 3T21 12a9 9 0 1 0-4 7.5"/>`,
+  globe: `<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3q5 4 5 9t-5 9q-5-4-5-9t5-9z"/>`, phone: `<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/>`,
+  bell: `<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>`, sun: `<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>`,
+  key: `<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l3 3"/>`, exit: `<path d="M10 4H5v16h5M9 12h11M16 8l4 4-4 4"/>`,
+  image: `<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="9" cy="10" r="1.5"/><path d="M4 17l5-4 3 2 4-4 4.5 4"/>`, doc: `<path d="M6 3h8l4 4v14H6zM9 12h6M9 16h6"/>`,
+  dots: `<path d="M5 12h.01M12 12h.01M19 12h.01"/>`,
 };
 export const icon = (n, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;

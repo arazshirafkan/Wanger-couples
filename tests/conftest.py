@@ -35,14 +35,10 @@ def url():
     with psycopg.connect(u, autocommit=True) as c:
         for r in ("anon", "authenticated", "service_role"):
             c.execute(f"do $$ begin create role {r}; exception when duplicate_object then null; end $$")
-        c.execute("drop schema public cascade; create schema public; grant usage on schema public to public;"
-                  "create schema if not exists extensions")
-        # the original version of the schema, to prove that the upgrade works
-        c.execute("""create table docs(couple text not null, coll text not null, id text not null, data jsonb not null default '{}',
-            updated_at timestamptz not null default now(), primary key(couple, coll, id));
-            create table members(tg_id bigint primary key, couple text not null, name text);
-            alter table docs enable row level security; grant all on docs, members to anon;
-            create policy couple_only on docs for all using (true)""")
+        c.execute("""drop schema public cascade; create schema public; grant usage on schema public to public;
+            create schema if not exists extensions; drop schema if exists auth cascade; create schema auth;
+            create table auth.users(id uuid primary key, email text);
+            create table auth.identities(user_id uuid references auth.users on delete cascade, provider text, identity_data jsonb)""")
         for _ in range(2):
             c.execute((ROOT / "supabase/schema.sql").read_text())
     os.environ["DATABASE_URL"] = u
@@ -51,9 +47,32 @@ def url():
 
 @pytest.fixture
 def rpc(url):
+    """rpc(function, uid=…, **args): bot_* functions run as the service role, others as the signed-in uid or anonymously."""
     import psycopg
     from devserver import call
     with psycopg.connect(url, autocommit=True) as c:
-        c.execute("truncate docs, members, invites, outbox, questions_sent, answers, app_config")
-    call(url, "service_role", "bot_setup", {"p_secret": SECRET, "p_username": "us_bot"})
-    return lambda fn, role=None, **a: call(url, role or ("service_role" if fn.startswith("bot_") else "anon"), fn, a)
+        c.execute("truncate docs, members, invites, link_codes, tg_pending, outbox, questions_sent, answers, app_config, departures; delete from auth.users")
+
+    def run(fn, role=None, uid=None, **a):
+        if fn.startswith("app_") and uid:
+            a.setdefault("p_init", "")
+        return call(url, role or ("service_role" if fn.startswith("bot_") else "authenticated" if uid else "anon"), fn, a, uid)
+    run("bot_setup", p_secret=SECRET, p_username="us_bot")
+    return run
+
+
+@pytest.fixture
+def people(rpc, url):
+    """Two Google accounts, not connected yet: [(uid, member id), …]"""
+    from devserver import google_user
+    ids = [google_user(url, f"{n}@example.com") for n in ("ali", "sara")]
+    return [(u, rpc("app_load", uid=u)["me"]) for u in ids]
+
+
+@pytest.fixture
+def pair(rpc, people):
+    """The same two, connected to each other and to Telegram users 1 and 2."""
+    for tg, (uid, _) in enumerate(people, 1):
+        assert rpc("bot_link", p_tg=tg, p_code=rpc("app_link", uid=uid)["code"], p_lang="en")["status"] == "ready"
+    assert rpc("app_join", uid=people[1][0], p_code=rpc("app_invite", uid=people[0][0])) == "joined"
+    return people

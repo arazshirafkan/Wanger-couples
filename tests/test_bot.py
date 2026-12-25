@@ -1,6 +1,8 @@
 import asyncio
 import datetime as dt
+import importlib.util
 import json
+import re
 import shutil
 import subprocess
 import threading
@@ -17,8 +19,25 @@ import texts
 D = dt.date
 
 
-def test_languages_match():
-    assert texts.FA.keys() == texts.EN.keys()
+def test_languages():
+    """Every language is complete, and the generated files are up to date (i18n/build.py)."""
+    spec = importlib.util.spec_from_file_location("build", ROOT / "i18n/build.py")
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
+    out = build.outputs()
+    assert len(out) == 26 and all(path.read_text("utf-8") == text for path, text in out.items())
+    assert set(texts.TEXTS) == set(build.LANGS)
+    web = "".join(p.read_text("utf-8") for p in (ROOT / "web/js").glob("*.js"))
+    keys = json.loads((ROOT / "web/lang/en.json").read_text("utf-8"))
+    used = set(re.findall(r"""\bt\(\s*"(\w+)\"""", web)) | set(re.findall(r'"(\w+)"', web)) | set(re.findall(r"\b(\w+):", web))
+    assert not {k for k in re.findall(r'\bt\("(\w+)"[,)]', web) if k not in keys}
+    computed = {"i1s", "i2s", "i3s", "i4s", "privacyText", "termsText"} | {k for k in keys if k.startswith("c_") or k.endswith("Tip")}
+    assert not set(keys) - used - computed, "texts that nothing shows"
+
+
+def test_pick():
+    assert [texts.pick(c) for c in ("pt-br", "ZH-hans", "sv", None)] == ["pt", "zh", "en", "en"] and texts.pick("sv", "fa") == "fa"
+    assert texts.label("de", "happy") == "Glücklich" and texts.label("de", "My {own}") == "My {own}"
 
 
 def test_jalali():
@@ -53,27 +72,27 @@ def test_web_and_bot_agree():
     const {pathToFileURL}=await import("node:url"),b=pathToFileURL(process.argv[1]+"/web/js/").href;
     const d=await import(b+"dates.js"),x=await import(b+"data.js"),out={o:[],c:[]};
     for(let i=0;i<40000;i+=37){const s=d.fromNum(-14000+i);for(const cal of["g","j"])out.o.push([s,cal,d.nextOccurrence({date:s,cal},"2027-03-01"),d.toJalali(s)])}
-    for(let len=21;len<46;len++)for(let i=0;i<50;i++){const s=d.fromNum(20600+i),p=d.cyclePhase({start:"2026-05-01",len},s);out.c.push([len,s,[p.day,p.len,p.key]])}
-    out.l=Object.fromEntries([...x.MOODS,...x.ACTS].map(r=>[r[0],[r[2],r[3]]]));
+    for(let len=21;len<46;len++)for(let i=0;i<50;i++){const s=d.fromNum(20600+i),per=len%10,p=d.cyclePhase({start:"2026-05-01",len,per},s);out.c.push([len,per,s,[p.day,p.len,p.key]])}
+    out.l=[...x.MOODS,...x.ACTS].map(r=>r[0]);
     console.log(JSON.stringify(out))"""
     r = json.loads(subprocess.run(["node", "--input-type=module", "-e", js, str(ROOT)],
                                   capture_output=True, text=True, check=True).stdout)
     for s, cal, nxt, jal in r["o"]:
         assert logic.next_occurrence({"date": s, "cal": cal}, D(2027, 3, 1)).isoformat() == nxt, (s, cal)
         assert list(logic.to_jalali(D.fromisoformat(s))) == jal
-    for length, s, p in r["c"]:
-        assert list(logic.cycle_phase({"start": "2026-05-01", "len": length}, D.fromisoformat(s))) == p
-    assert {k: list(v) for k, v in texts.LABELS.items()} == r["l"]
+    for length, per, s, p in r["c"]:
+        assert list(logic.cycle_phase({"start": "2026-05-01", "len": length, "per": per}, D.fromisoformat(s))) == p
+    assert set(r["l"]) <= set(texts.TEXTS["en"]["labels"])
 
 
 def test_bad_rows_do_not_stop_reminders():
-    ms = [{"tg_id": 1, "lang": "fa", "name": "علی"}, {"tg_id": 2, "lang": "en", "name": "Sara"}]
-    rows = [{"coll": "events", "id": "x", "data": {"title": "no date"}, "members": ms},
-            {"coll": "events", "id": "bday_1", "data": {"date": "2000-01-02", "title": ""}, "members": ms},
-            {"coll": "cycle", "id": "2", "data": {"start": "2026-01-01"}, "members": ms}]
+    rows = [{"coll": "events", "data": {"title": "no date"}, "tg_id": 1, "lang": "fa", "owner": None},
+            {"coll": "events", "data": {"date": "2000-01-02", "title": ""}, "tg_id": 1, "lang": "fa", "owner": "علی"},
+            {"coll": "events", "data": {"date": "2000-01-02", "title": ""}, "tg_id": 2, "lang": None, "owner": "علی"},
+            {"coll": "cycle", "data": {"start": "2026-01-01"}, "tg_id": 1, "lang": "de", "owner": "Sara"}]
     got = [(i, plain(text)) for i, text in bot.reminder_messages(rows, D(2026, 1, 1))]
     assert [g[0] for g in got] == [1, 2, 1]
-    assert "تولد علی" in got[0][1] and "علی's birthday is tomorrow" in got[1][1] and "Sara" in got[2][1]
+    assert "تولد علی" in got[0][1] and "علی's birthday: tomorrow" in got[1][1] and "Sara: Die Periode" in got[2][1]
 
 
 def plain(text):
@@ -98,53 +117,67 @@ class FakeBot:
         pass
 
 
-def test_whole_bot_flow(rpc, monkeypatch):
-    from conftest import init_data
+def test_whole_bot_flow(rpc, people, monkeypatch):
     from db import DB
     from devserver import serve
     server = serve()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     monkeypatch.setattr(bot, "APP_URL", "https://x.test")
     monkeypatch.setattr(bot, "now", lambda: dt.datetime(2026, 1, 1, 21, tzinfo=bot.TZ))
+    (a, a_id), (b_uid, _) = people
 
     async def go():
         db, b = DB(f"http://127.0.0.1:{server.server_address[1]}", "service"), FakeBot()
-        c = NS(bot=b, bot_data={"db": db}, user_data={}, args=[])
 
-        def said(tg_id, text=""):
-            async def reply(t, **kw):
-                b.sent.append((tg_id, plain(t)))
-            return NS(effective_user=NS(id=tg_id, first_name=f"U{tg_id}"), message=NS(text=text, reply_text=reply))
+        def ctx(*args):
+            return NS(bot=b, bot_data={"db": db}, args=list(args))
 
-        await bot.start(said(1), c)
-        code = b.sent[0][1].split("start=")[1]
-        b.sent.clear()
-        c.args = [code]
-        await bot.start(said(2), c)
-        assert (1, "💞 U2 به تو وصل شد!") in b.sent and (2, "💞 به U1 وصل شدی!") in b.sent
+        def said(tg_id, text="", data=None):
+            async def nothing(*a):
+                pass
+            q = NS(data=data, answer=nothing, edit_message_reply_markup=nothing)
+            return NS(effective_user=NS(id=tg_id, language_code={1: "fa", 2: "en-GB"}[tg_id]), message=NS(text=text), callback_query=q)
+
+        async def sign_in(tg_id, uid):
+            start = "g_" + rpc("app_link", uid=uid)["code"]
+            await bot.start(said(tg_id), ctx(start))
+            assert "•••@example.com" in b.sent[-1][1]           # asks before it links
+            await bot.link(said(tg_id, data=start), ctx())
+            return start
+
+        await bot.start(said(1), ctx())
+        assert b.sent == [(1, texts.TEXTS["fa"]["login"])]
+        used = await sign_in(1, a)
+        code = next(m for _, m in b.sent if "start=" in m).split("start=")[1]
+        await bot.link(said(2, data=used), ctx())
+        assert b.sent[-1] == (2, texts.TEXTS["en"]["expired"])
+        await bot.start(said(2), ctx(code))                     # opens the invite first, signs in afterwards
+        assert b.sent[-1] == (2, texts.TEXTS["en"]["login"])
+        await sign_in(2, b_uid)
+        assert (1, "💞 Sara به تو وصل شد!") in b.sent and (2, "💞 You are connected to Ali!") in b.sent
 
         def put(coll, id, **data):
-            rpc("app_put", p_init=init_data(1), p_coll=coll, p_id=id, p_data=data)
-        put("status", "1", emoji="🥰", label="inlove", act="My own {thing}")
+            rpc("app_put", uid=a, p_coll=coll, p_id=id, p_data=data)
+        put("status", a_id, emoji="🥰", label="inlove", act="My own {thing}")
         put("snap", "s", img="data:image/jpeg;base64,aGk=", text="hi")
-        put("note", "1", text="با {آکولاد}")
+        put("note", a_id, text="با {آکولاد}")
         b.sent.clear()
         b.fail = {2: NetworkError("down")}
-        await bot.deliver(c)
+        await bot.deliver(ctx())
         assert len(rpc("bot_outbox")) == 2   # both text messages wait, the photo went out
         b.fail = {}
-        await bot.deliver(c)
-        assert b.sent == [(2, b"hi", "📸 از طرف U1\nhi"), (2, "🥰 حال U1: عاشق · My own {thing}"), (2, "📝 U1 برات نوشته:\nبا {آکولاد}")]
+        await bot.deliver(ctx())
+        assert b.sent == [(2, b"hi", "📸 From Ali\nhi"), (2, "🥰 Ali feels: In love · My own {thing}"), (2, "📝 Ali wrote you:\nبا {آکولاد}")]
 
         b.sent.clear()
         b.fail = {1: Forbidden("blocked")}   # one person blocking the bot must not affect the other
-        await bot.daily(c)
-        await bot.daily(c)
+        await bot.daily(ctx())
+        await bot.daily(ctx())
         assert [s[0] for s in b.sent] == [2]
         b.fail = {}
         b.sent.clear()
-        await bot.answer(said(1, "x" * 4096), c)
-        await bot.answer(said(2, "y" * 4096), c)
+        await bot.answer(said(1, "x" * 4096), ctx())
+        await bot.answer(said(2, "y" * 4096), ctx())
         assert len(b.sent) == 7 and all(len(s[1]) <= 4096 for s in b.sent)
         await db.close()
     asyncio.run(go())

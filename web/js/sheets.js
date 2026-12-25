@@ -1,10 +1,10 @@
 import { icon } from "./art.js";
-import { CATS, EVENT_ICONS, MOODS, PICK_EMOJI } from "./data.js";
-import { daysBetween, today } from "./dates.js";
-import { n, nameOf, prefs, t } from "./i18n.js";
-import { inviteLink, leave, mine, newId, one, put, remove, snapImage, store } from "./store.js";
-import { $, applyPrefs, attempt, buzz, choice, chosen, confirmBox, datePicker, esc, opt, pickFile, readPhoto, seg, sheet, tg, toast, toggle } from "./ui.js";
-import { privacySheet, strip } from "./onboarding.js";
+import { CATS, EVENT_ICONS, MOODS, PHASES, PICK_EMOJI } from "./data.js";
+import { cyclePhase, daysBetween, fromCal, monthDays, nextOccurrence, toCal, today, weekday } from "./dates.js";
+import { monthTitle, n, prefs, t, weekdays } from "./i18n.js";
+import { all, image, inviteCode, inviteLink, mine, newId, one, put, remove, store, uploadPhoto } from "./store.js";
+import { $, attempt, buzz, choice, chosen, confirmBox, copy, datePicker, esc, fmtDate, opt, pickFile, readPhoto, sheet, tg, toast, toggle } from "./ui.js";
+import { strip } from "./onboarding.js";
 
 const need = key => { toast(t(key)); return false; };
 const delButton = `<button class="btn text danger" data-del>${icon("trash")} `;
@@ -13,9 +13,10 @@ const field = (label, input) => `<label class="fld">${esc(label)}${input}</label
 
 export async function invite() {
   await attempt(async () => {
-    const link = await inviteLink(), url = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(t("inviteMsg"))}`;
+    const link = inviteLink(await inviteCode()), url = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(t("inviteMsg"))}`;
     if (tg()?.initData && tg().isVersionAtLeast("6.1")) tg().openTelegramLink(url);
-    else { await navigator.clipboard.writeText(link); toast(t("copied")); }
+    else if (navigator.share) await navigator.share({ text: t("inviteMsg"), url: link }).catch(e => { if (e.name !== "AbortError") return copy(link); });
+    else await copy(link);
   });
 }
 
@@ -35,50 +36,108 @@ export function noteSheet() {
 }
 
 export function eventSheet(id) {
-  const e = id ? one("events", id) : null, bday = id?.startsWith("bday_");
-  const s = sheet(e ? t("edit") : t("newEvent"), `${bday ? "" : `<input id="ti" maxlength="80" dir="auto" aria-label="${t("evTitle")}" placeholder="${t("evTitle")}" value="${esc(e?.title)}">`}<div id="dp"></div>${bday ? "" : toggle("yr", t("yearly"), e && e.repeat !== "none")}<div class="chips" id="ic">${EVENT_ICONS.map(i => opt(i, i, i === (e?.icon || "❤️"))).join("")}</div>`, async s => {
-    const title = bday ? "" : $("#ti", s).value.trim(), repeat = bday || $("#yr", s).checked ? "year" : "none";
+  const e = id ? one("events", id) : null, bday = id?.startsWith("bday_"), own = !e || e.author === store.me;
+  const s = sheet(e ? t("edit") : t("newEvent"), `${bday ? "" : `<input id="ti" maxlength="80" dir="auto" aria-label="${t("evTitle")}" placeholder="${t("evTitle")}" value="${esc(e?.title)}"><textarea id="pl" class="short" maxlength="500" dir="auto" aria-label="${t("evPlan")}" placeholder="${t("evPlan")}">${esc(e?.plan)}</textarea>`}<div class="lbl">${t("date")}</div><div id="dp"></div><div class="lbl">${t("icon")}</div><div class="chips" id="ic">${EVENT_ICONS.map(i => opt(i, i, i === (e?.icon || "❤️"))).join("")}</div>${bday ? "" : toggle("yr", t("yearly"), e && e.repeat !== "none")}${bday || !own ? "" : toggle("su", `🤫 ${t("surprise")}`, e?.surprise, "", t("surpriseS"))}`, async s => {
+    const title = bday ? "" : $("#ti", s).value.trim(), repeat = bday || $("#yr", s).checked ? "year" : "none", surprise = !!$("#su", s)?.checked;
     if (!bday && !title) return need("needTitle");
-    if (repeat === "none" && dp.value < today()) return need("pastOnce");
-    return attempt(() => put("events", id || newId("e"), { title, date: dp.value, icon: chosen($("#ic", s)), repeat, cal: dp.cal }), t("saved"));
+    if (repeat === "none" && dp.value < today() && dp.value !== e?.date) return need("pastOnce");
+    return attempt(() => put("events", id || newId("e"), { title, date: dp.value, icon: chosen($("#ic", s)), repeat, cal: dp.cal, ...(!bday && { plan: $("#pl", s).value.trim() }), ...(surprise && { surprise }) }), t("saved"));
   });
   const dp = datePicker($("#dp", s), { value: e?.date || today(), from: -100, to: 20 });
   choice($("#ic", s));
   if (e) { $(".sheet", s).insertAdjacentHTML("beforeend", delButton + t("delete") + "</button>"); wireDelete(s, "events", id); }
 }
 
+const MAX_PHOTOS = 4;
 export function diarySheet(id) {
-  const d = id ? one("diary", id) : null;
-  const s = sheet(d ? t("edit") : t("newEntry"), `<input id="ti" maxlength="100" dir="auto" aria-label="${t("entryTitle")}" placeholder="${t("entryTitle")}" value="${esc(d?.title)}"><textarea id="tx" maxlength="6000" dir="auto" aria-label="${t("entryText")}" placeholder="${t("entryText")}">${esc(d?.text)}</textarea><div class="lbl">${t("category")}</div><div class="chips" id="cg">${CATS.map(c => opt(c[0], `${c[1]} ${esc(nameOf(c))}`, d?.cat === c[0])).join("")}</div><div class="lbl">${t("felt")}</div><div class="emojis" id="mg">${MOODS.slice(0, 18).map(m => opt(m[1], m[1], d?.mood === m[1], "em")).join("")}</div>`, async s => {
+  const d = id ? one("diary", id) : null, key = id || newId("d");
+  let photos = (d?.photos || []).slice();  // {id, thumb, img?}: img only until it is uploaded
+  const s = sheet(d ? t("edit") : t("newEntry"), `<div class="thumbs" id="th"></div><input id="ti" maxlength="100" dir="auto" aria-label="${t("entryTitle")}" placeholder="${t("entryTitle")}" value="${esc(d?.title)}"><textarea id="tx" maxlength="6000" dir="auto" aria-label="${t("entryText")}" placeholder="${t("entryText")}">${esc(d?.text)}</textarea><details><summary class="lbl">${t("date")}: <b id="dt"></b></summary><div id="dp"></div></details><div class="lbl">${t("category")}</div><div class="chips" id="cg">${CATS.map(c => opt(c[0], `${c[1]} ${t("c_" + c[0])}`, d?.cat === c[0])).join("")}</div><div class="lbl">${t("felt")}</div><div class="emojis" id="mg">${MOODS.map(m => opt(m[1], m[1], d?.mood === m[1], "em")).join("")}</div>`, async s => {
     const title = $("#ti", s).value.trim(), text = $("#tx", s).value.trim();
     if (!title || !text) return need("needBoth");
-    return attempt(() => put("diary", id || newId("d"), { title, text, cat: chosen($("#cg", s)), mood: chosen($("#mg", s)), ts: d?.ts || Date.now() }), t("saved"));
+    if (dp.value > today()) return need("sinceFuture");
+    return attempt(async () => {
+      for (const p of photos) if (p.img) { await uploadPhoto(p.id, { img: p.img, of: key }); delete p.img; }
+      await put("diary", key, { title, text, cat: chosen($("#cg", s)), mood: chosen($("#mg", s)), date: dp.value, photos: photos.map(({ id, thumb }) => ({ id, thumb })), ts: d?.ts || Date.now() });
+    }, t("saved"));
   }, t(d ? "save" : "publish"));
+  const show = () => { $("#dt", s).textContent = fmtDate(dp.value); };
+  const dp = datePicker($("#dp", s), { value: d ? d.date || today(new Date(d.ts)) : today(), from: -70, to: 0, onChange: () => show() });
+  show();
+  // The wheels cannot scroll to their value while they are hidden.
+  $("details", s).ontoggle = e => { if (e.target.open) dp.show(); };
+  const draw = () => {
+    $("#th", s).innerHTML = photos.map((p, i) => `<span><img src="${esc(p.thumb)}" alt=""><button data-rm="${i}" aria-label="${t("delete")}">${icon("x")}</button></span>`).join("") + (photos.length < MAX_PHOTOS ? `<button class="addp" data-add>${icon("image")}<small>${t("addPhotos", { a: n(photos.length), b: n(MAX_PHOTOS) })}</small></button>` : "");
+  };
+  draw();
+  $("#th", s).onclick = async e => {
+    const rm = e.target.closest("[data-rm]");
+    if (rm) { photos = photos.filter((_, i) => i !== +rm.dataset.rm); return draw(); }
+    if (!e.target.closest("[data-add]")) return;
+    for (const f of await pickFile(false, true) || []) {
+      if (photos.length >= MAX_PHOTOS) break;
+      try { photos.push({ id: newId("p"), img: await readPhoto(f, 1280), thumb: await readPhoto(f, 320, { square: true, bytes: 12000 }) }); } catch { toast(t("badPhoto")); }
+      draw();
+    }
+  };
   choice($("#cg", s), null, { optional: true }); choice($("#mg", s), null, { optional: true });
   if (d) { $(".sheet", s).insertAdjacentHTML("beforeend", delButton + t("delete") + "</button>"); wireDelete(s, "diary", id); }
+}
+export function viewPhoto(entry, id) {
+  const p = one("diary", entry)?.photos?.find(x => x.id === id);
+  if (p) full(sheet(one("diary", entry).title, `<img class="snap" src="${esc(p.thumb)}" alt="">`), "photo", id);
+}
+/** Replaces the thumbnail in sheet s with the full picture. */
+function full(s, coll, id) {
+  attempt(async () => { const img = await image(coll, id); if (/^data:image\/jpeg;base64,/.test(img || "")) $(".snap", s).src = img; else if (!store.demo) toast(t("gone")); });
 }
 
 /** kind: "mood" | "act" */
 export function customSheet(kind, onDone) {
-  const s = sheet(t(kind === "mood" ? "ownMood" : "ownAct"), `${field(t("customName"), `<input id="nm" maxlength="24" dir="auto">`)}<div class="lbl">${t("pickEmoji")}</div><div class="emojis" id="em">${PICK_EMOJI.map((e, i) => opt(e, e, !i, "em")).join("")}</div>`, async s => {
+  const own = all(kind);
+  const s = sheet(t(kind === "mood" ? "ownMood" : "ownAct"), `${own.length ? `<div class="chips">${own.map(c => `<button class="chip" data-rm="${esc(c.id)}" aria-label="${t("delete")} ${esc(c.name)}">${esc(c.emoji)} <span dir="auto">${esc(c.name)}</span> ${icon("x")}</button>`).join("")}</div>` : ""}${field(t("customName"), `<input id="nm" maxlength="24" dir="auto">`)}<div class="lbl">${t("pickEmoji")}</div><div class="emojis" id="em">${PICK_EMOJI.map((e, i) => opt(e, e, !i, "em")).join("")}</div>`, async s => {
     const name = $("#nm", s).value.trim(), emoji = chosen($("#em", s));
     if (!name) return need("needName");
     if (!await attempt(() => put(kind, newId("c"), { emoji, name }), t("saved"))) return false;
     onDone({ emoji, name });
   }, t("create"));
   choice($("#em", s));
+  s.addEventListener("click", async e => { const b = e.target.closest("[data-rm]"); if (b && await confirmBox(t("delQ")) && await attempt(() => remove(kind, b.dataset.rm), t("deleted"))) b.remove(); });
 }
 
 export function cycleSheet(onClose) {
   const c = mine("cycle");
-  const s = sheet(t("cycleT"), `<div class="lbl">${t("cycleStart")}</div><div id="dp"></div>${field(t("cycleLen"), `<input id="ln" type="number" inputmode="numeric" min="21" max="45" value="${c?.len || 28}">`)}${toggle("sh", t("shareCycle"), c?.share === true)}<p class="mute small">${t("estimate")}</p>`, async s => {
-    const len = Math.min(45, Math.max(21, Math.round(+$("#ln", s).value) || 28));
-    if (dp.value > today()) return need("sinceFuture");
-    return attempt(() => put("cycle", store.me, { start: dp.value, len, share: $("#sh", s).checked }), t("saved"));
-  });
+  const save = start => {
+    const num = (id, a, b, or) => Math.min(b, Math.max(a, Math.round(+$(id, s).value) || or));
+    return attempt(() => put("cycle", store.me, { start, len: num("#ln", 21, 45, 28), per: num("#pr", 2, 10, 5), share: $("#sh", s).checked }), t("saved"));
+  };
+  const s = sheet(t("cycleT"), `${c ? `<button class="btn line" id="now">${icon("drop")} ${t("startedToday")}</button>` : ""}<div class="lbl">${t("cycleStart")}</div><div id="dp"></div><div class="two">${field(t("cycleLen"), `<input id="ln" type="number" inputmode="numeric" min="21" max="45" value="${c?.len || 28}">`)}${field(t("periodLen"), `<input id="pr" type="number" inputmode="numeric" min="2" max="10" value="${c?.per || 5}">`)}</div>${toggle("sh", t("shareCycle"), c?.share === true)}<p class="mute small">${t("estimate")}</p>`,
+    () => dp.value > today() ? need("sinceFuture") : save(dp.value));
   const dp = datePicker($("#dp", s), { value: c?.start || today(), from: -1, to: 0 });
-  if (c) { $(".sheet", s).insertAdjacentHTML("beforeend", delButton + t("stopCycle") + "</button>"); wireDelete(s, "cycle", store.me); }
+  if (c) {
+    $("#now", s).onclick = async () => { if (await save(today())) s.close(); };
+    $(".sheet", s).insertAdjacentHTML("beforeend", delButton + t("stopCycle") + "</button>"); wireDelete(s, "cycle", store.me);
+  }
   if (onClose) { const close = s.close; s.close = () => { close(); onClose(); }; }
+}
+
+/** A month at a time: the phases, today, and the couple's events. */
+export function calendarSheet(id) {
+  const c = one("cycle", id), cal = prefs.calendar;
+  if (!c) return;
+  let [y, m] = toCal(cal, today());
+  const s = sheet(t("viewCal"), `<div class="row sp"><button class="round" data-m="-1" aria-label="${t("back")}">${icon("back", "flip")}</button><h2 id="mt"></h2><button class="round" data-m="1" aria-label="${t("next")}">${icon("back", prefs.rtl ? "" : "turn")}</button></div><div class="cal" id="cl"></div><div class="legend">${Object.entries(PHASES).map(([k, color]) => `<span><i style="background:${color}"></i>${t(k)}</span>`).join("")}</div><p class="mute small">${t("estimate")}</p>`);
+  const days = weekdays();
+  const draw = () => {
+    const first = fromCal(cal, y, m, 1), lead = (weekday(first) - prefs.week + 7) % 7;
+    $("#mt", s).textContent = monthTitle(cal, y, m);
+    $("#cl", s).innerHTML = days.map(d => `<b>${d}</b>`).join("") + "<i></i>".repeat(lead) + Array.from({ length: monthDays(cal, y, m) }, (_, i) => {
+      const day = fromCal(cal, y, m, i + 1), k = cyclePhase(c, day).key, ev = all("events").find(e => nextOccurrence(e, day) === day);
+      return `<span class="${day === today() ? "on" : ""}" style="--c:${PHASES[k]}" title="${t(k)}">${n(i + 1)}${ev ? `<em>${esc(ev.icon)}</em>` : ""}</span>`;
+    }).join("");
+  };
+  s.addEventListener("click", e => { const b = e.target.closest("[data-m]"); if (b) { m += +b.dataset.m; if (m < 1) { m = 12; y--; } else if (m > 12) { m = 1; y++; } draw(); } });
+  draw();
 }
 
 export function sinceSheet() {
@@ -113,34 +172,24 @@ export function profileSheet() {
   $("#ph", s).onclick = async () => { const f = await pickFile(); if (!f) return; try { photo = await readPhoto(f, 256, { square: true, bytes: 60000 }); show(); } catch { toast(t("badPhoto")); } };
 }
 
-export function settingsSheet(refresh) {
-  const s = sheet(t("settings"), `<div class="list"><button class="tile" data-go="profile">${icon("user")}${t("profile")}</button><button class="tile" data-go="since">${icon("ring")}${t("since")}</button><button class="tile" data-go="cycle">${icon("drop")}${t("cycleT")}</button></div>
-    <div class="lbl">${t("lang")}</div>${seg("lg", [["fa", "فارسی"], ["en", "English"]], prefs.lang)}<div class="lbl">${t("calendar")}</div>${seg("cl", [["g", t("greg")], ["j", t("jal")]], prefs.calendar)}<div class="lbl">${t("theme")}</div>${seg("th", [["", t("system")], ["light", t("light")], ["dark", t("dark")]], prefs.theme)}
-    <div class="list"><button class="tile" data-go="add">${icon("plus")}${t("addHome")}</button><button class="tile" data-go="privacy">${icon("shield")}${t("privacy")}</button><button class="tile danger" data-go="leave">${icon("trash")}${t("leave")}</button></div>`);
-  choice($("#lg", s), v => { prefs.set("lang", v); applyPrefs(); refresh(); s.close(); settingsSheet(refresh); });
-  choice($("#cl", s), v => { prefs.set("cal", v); refresh(); });
-  choice($("#th", s), v => { prefs.set("theme", v); applyPrefs(); });
-  const go = {
-    profile: () => { s.close(); profileSheet(); }, since: () => { s.close(); sinceSheet(); }, cycle: () => { s.close(); cycleSheet(); }, privacy: privacySheet,
-    add: () => tg()?.initData && tg().isVersionAtLeast("8.0") ? tg().addToHomeScreen() : toast(t("cantHome")),
-    leave: async () => { if (await confirmBox(t("leaveQ")) && await attempt(leave)) location.reload(); },
-  };
-  s.addEventListener("click", e => { const b = e.target.closest("[data-go]"); if (b) go[b.dataset.go](); });
-}
-
 export async function snapSheet() {
   if (!store.partner) return need("needPartner");
   const f = await pickFile(true);
   if (!f) return;
   let img, thumb;
   try { img = await readPhoto(f, 1280); thumb = await readPhoto(f, 144, { square: true, bytes: 12000 }); } catch { return toast(t("badPhoto")); }
-  sheet(t("snapT"), `<img class="snap" src="${img}" alt=""><input id="cp" maxlength="200" dir="auto" aria-label="${t("snapPh")}" placeholder="${t("snapPh")}">`,
+  sheet(t("snaps"), `<img class="snap" src="${img}" alt=""><input id="cp" maxlength="200" dir="auto" aria-label="${t("snapPh")}" placeholder="${t("snapPh")}">`,
     s => attempt(() => put("snap", newId("s"), { img, thumb, text: $("#cp", s).value.trim(), ts: Date.now() }), t("sent")), t("send"));
 }
 export function viewSnap(id) {
   const p = one("snap", id);
   if (!p) return;
-  const s = sheet(t("snapT"), `<img class="snap" src="${esc(p.thumb)}" alt=""><p dir="auto">${esc(p.text)}</p>${p.author === store.me ? delButton + t("delete") + "</button>" : ""}`);
+  const s = sheet(t("snaps"), `<img class="snap" src="${esc(p.thumb)}" alt=""><p dir="auto">${esc(p.text)}</p><small>${fmtDate(today(new Date(p.ts)))}</small>${p.author === store.me ? delButton + t("delete") + "</button>" : ""}`);
   if (p.author === store.me) wireDelete(s, "snap", id);
-  attempt(async () => { const img = await snapImage(id); if (/^data:image\/jpeg;base64,/.test(img || "")) $(".snap", s).src = img; else if (!store.demo) toast(t("gone")); });
+  full(s, "snap", id);
+}
+export function archiveSheet() {
+  const list = all("snap").sort((a, b) => b.ts - a.ts);
+  const s = sheet(t("archive"), list.length ? `<div class="grid">${list.map(x => `<button data-snap="${esc(x.id)}" aria-label="${fmtDate(today(new Date(x.ts)))}"><img src="${esc(x.thumb)}" alt=""></button>`).join("")}</div>` : `<p class="mute mid">${t("noSnaps")}</p>`);
+  s.addEventListener("click", e => { const b = e.target.closest("[data-snap]"); if (b) { s.close(); viewSnap(b.dataset.snap); } });
 }

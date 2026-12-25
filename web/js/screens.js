@@ -1,18 +1,19 @@
 import { art, icon } from "./art.js";
-import { ACTS, CATS, MOODS } from "./data.js";
-import { cyclePhase, daysBetween, nextOccurrence, today } from "./dates.js";
-import { n, nameOf, t } from "./i18n.js";
+import { ACTS, CATS, MOODS, PHASES } from "./data.js";
+import { addDays, cyclePhase, daysBetween, nextOccurrence, today } from "./dates.js";
+import { get, n, set, t } from "./i18n.js";
 import { all, mine, one, put, store, theirs } from "./store.js";
-import { $, attempt, buzz, esc, fmtDate, toast } from "./ui.js";
+import { $, attempt, buzz, esc, fmtDate, pushBack, toast } from "./ui.js";
 import * as sheets from "./sheets.js";
+import { settingsPage } from "./settings.js";
 
-export const ui = { tab: "home", ev: "up", q: "", cat: "", draft: null, mq: "", aq: "" };
+export const ui = { tab: "home", ev: "up", q: "", cat: "", sort: "new", draft: null, mq: "", aq: "" };
 
 const meta = id => one("meta", "u" + id);
-const nameFor = id => { const m = meta(id); return m?.nick || m?.name || (store.partner?.id === id && store.partner.name) || t("partner"); };
+export const nameFor = id => { const m = meta(id); return m?.nick || m?.name || (store.partner?.id === id && store.partner.name) || t("partner"); };
 const partnerName = () => store.partner ? nameFor(store.partner.id) : t("partner");
 const who = id => id === store.me ? t("you") : nameFor(id);
-function avatar(id, size) {
+export function avatar(id, size) {
   const p = meta(id)?.photo;
   return /^data:image\/jpeg;base64,/.test(p || "") ? `<img class="av" style="--s:${size}px" src="${esc(p)}" alt="">` : `<span class="av" style="--s:${size}px">${esc([...nameFor(id)][0])}</span>`;
 }
@@ -20,12 +21,14 @@ function ago(ts) {
   const m = Math.floor((Date.now() - ts) / 6e4);
   return m < 1 ? t("now") : m < 60 ? t("minAgo", { n: n(m) }) : m < 1440 ? t("hAgo", { n: n(Math.floor(m / 60)) }) : t("dAgo", { n: n(Math.floor(m / 1440)) });
 }
-const label = (list, v) => { const r = list.find(x => x[0] === v); return r ? nameOf(r) : v || ""; };
-const moodColor = v => MOODS.find(m => m[0] === v)?.[4] || "#ffe48f";
-const eventTitle = e => e.id.startsWith("bday_") ? t("bdayOf", { name: nameFor(e.id.slice(5)) }) : e.title;
+/** A built-in key becomes its name; a couple's own label is shown as written. */
+const label = (list, v) => list.some(x => x[0] === v) ? t(v) : v || "";
+const moodColor = v => MOODS.find(m => m[0] === v)?.[2] || "#ffe48f";
+/** HTML. A birthday reads in the app's direction, whatever script the name is in; own titles in their own. */
+const eventTitle = e => e.id.startsWith("bday_") ? esc(t("bdayOf", { name: nameFor(e.id.slice(5)) })) : `<bdi>${esc(e.title)}</bdi>`;
 const upcoming = () => all("events").map(e => ({ e, on: nextOccurrence(e) })).filter(x => x.on).map(x => ({ ...x, left: daysBetween(today(), x.on) })).sort((a, b) => a.left - b.left);
-const eventCard = ({ e, on, left }) => `<button class="card ev" data-event="${esc(e.id)}"><span class="evi">${esc(e.icon)}</span><span class="grow"><b dir="auto">${esc(eventTitle(e))}</b><small>${fmtDate(on)}${e.repeat !== "none" ? " · " + t("everyYear") : ""}</small></span><span class="num">${left ? `${n(left)}<small>${t("days")}</small>` : t("todayW")}</span></button>`;
-const empty = key => `<div class="empty">${art.empty()}<p>${t(key)}</p></div>`;
+const eventCard = ({ e, on, left }) => `<button class="card ev" data-event="${esc(e.id)}"><span class="evi">${esc(e.icon)}</span><span class="grow"><b>${eventTitle(e)}</b>${e.plan ? `<small class="clip"><bdi>${esc(e.plan)}</bdi></small>` : ""}<small>${fmtDate(on)}${e.repeat !== "none" ? " · " + t("everyYear") : ""}${e.surprise ? ` · 🤫 ${t("surprise")}` : ""}</small></span><span class="num">${left ? `${n(left)}<small>${t("days")}</small>` : t("todayW")}</span></button>`;
+const empty = (key, go, button) => `<div class="empty">${art.empty()}<p>${t(key)}</p>${go ? `<button class="btn" data-do="${go}">${icon("plus")} ${t(button)}</button>` : ""}</div>`;
 
 function header() {
   const note = mine("note")?.text;
@@ -38,24 +41,41 @@ function home() {
   if (!p) h += `<section class="card connect"><span class="bub">${icon("share")}</span><h2>${t("connectT")}</h2><p>${t("connectS")}</p><button class="btn" data-do="invite">${icon("user")} ${t("invite")}</button></section>`;
   else {
     h += s
-      ? `<section class="card mood" style="--c:${moodColor(s.label)}"><div class="row">${avatar(p.id, 44)}<div class="grow"><small>${t("isFeeling", { name })}</small><h2 dir="auto">${esc(label(MOODS, s.label))}</h2></div><span class="big">${esc(s.emoji)}</span></div><div class="row sp">${s.act ? `<span class="tag" dir="auto">${esc(label(ACTS, s.act))}</span>` : "<i></i>"}<small>${ago(s.ts)}</small></div>${note ? `<div class="notebox"><small>${t("noteFrom", { name })}</small><p dir="auto">${esc(note.text)}</p></div>` : ""}</section>`
+      ? `<section class="card mood" style="--c:${moodColor(s.label)}"><div class="row">${avatar(p.id, 44)}<div class="grow"><small>${t("isFeeling", { name })}</small><h2 dir="auto">${esc(label(MOODS, s.label))}</h2></div><span class="big">${esc(s.emoji)}</span></div><div class="row sp">${s.act ? `<span class="tag" dir="auto">${esc(label(ACTS, s.act))}</span>` : "<i></i>"}<small>${ago(s.ts)}</small></div>${s.hist?.length > 1 ? `<div class="hist"><small>${t("recent")}</small><div>${s.hist.map((e, i, a) => `<span class="${i === a.length - 1 ? "on" : ""}">${esc(e)}${i === 0 ? `<small>${t("oldest")}</small>` : i === a.length - 1 ? `<small>${t("current")}</small>` : ""}</span>`).join("<i></i>")}</div></div>` : ""}${note ? `<div class="notebox"><small>${t("noteFrom", { name })}</small><p dir="auto">${esc(note.text)}</p></div>` : ""}</section>`
       : `<section class="card row">${avatar(p.id, 44)}<p class="grow">${t("noStatus", { name })}${note ? `<br><b dir="auto">${esc(note.text)}</b>` : ""}</p></section>`;
     const cnt = m => m?.day === today() ? m.count : 0;
     h += `<section class="card row"><div class="grow"><b>${t("missT")}</b><small>${t("missS", { name, a: n(cnt(theirs("miss"))), b: n(cnt(mine("miss"))) })}</small></div><button class="missb" data-do="miss" aria-label="${t("missT")}">🥺</button></section>`;
   }
   if (since) { const r = sheets.ringOf(since); h += `<button class="card row" data-do="since"><span class="ring ${r.tier}">${n(r.d)}</span><span class="grow"><b>${t("daysTogether", { n: n(r.d) })}</b><small>${[t(r.tier), r.note].filter(Boolean).join(" · ")}</small></span></button>`; }
-  for (const [c, title, go] of [[cyc?.share && cyc, t("cycleOf", { name }), ""], [own, t("myCycle"), "cycle"]]) if (c) {
-    const x = cyclePhase(c);
-    h += `<${go ? "button" : "section"} class="card cyc" ${go ? `data-do="cycle"` : ""}><span class="row"><span class="grow"><small>${title}</small><b class="h">${t(x.key)}</b><small>${t("dayOf", { a: n(x.day), b: n(x.len) })}</small></span><span class="dial" style="--p:${x.day / x.len * 100}%"><i>${n(x.day)}</i></span></span><span>${t(x.key + "Tip")}</span><small>${t("estimate")}</small></${go ? "button" : "section"}>`;
-  }
+  if (cyc?.share) h += cycleCard(cyc, t("cycleOf", { name }), p.id);
+  if (own) h += cycleCard(own, t("cycleT"), store.me);
   const sn = all("snap").sort((a, b) => b.ts - a.ts);
   if (sn.length) h += `<h3>${t("snaps")}</h3><div class="strip">${sn.map(x => `<button data-snap="${esc(x.id)}" aria-label="${esc(who(x.author))}"><img src="${esc(x.thumb)}" alt=""><small>${esc(who(x.author))}</small></button>`).join("")}</div>`;
   const wk = upcoming().filter(x => x.left <= 7);
   return h + `<div class="row sp sec"><h3>${t("thisWeek")}</h3><button class="link" data-do="event">+ ${t("newEvent")}</button></div>` + (wk.map(eventCard).join("") || `<p class="mute mid">${t("noWeek")}</p>`);
 }
 
-const customs = coll => all(coll).map(c => [c.name, c.emoji, c.name, c.name, null, c.id]);
-const hit = (row, q) => !q || (row[2] + " " + row[3]).toLowerCase().includes(q.trim().toLowerCase());
+/** The cycle as a ring of phases with today's marker and, inside, a character in the mood of the phase. */
+function ring(c, x) {
+  const keys = Array.from({ length: x.len }, (_, i) => cyclePhase(c, addDays(c.start, i)).key);
+  const parts = Object.keys(PHASES).map(k => [k, keys.filter(q => q === k).length]);
+  let at = 0;
+  const arcs = parts.map(([k, w]) => { const from = at; at += w; return w > 0 ? `<circle class="${k === x.key ? "on" : ""}" cx="100" cy="100" r="84" pathLength="${x.len}" stroke="${PHASES[k]}" stroke-dasharray="${w - .7} ${x.len}" stroke-dashoffset="${-from - .35}"/>` : ""; }).join("");
+  const a = (x.day - .5) / x.len * 2 * Math.PI - Math.PI / 2, dx = 100 + 84 * Math.cos(a), dy = 100 + 84 * Math.sin(a);
+  return `<svg class="cring" viewBox="0 0 200 200" aria-hidden="true"><g transform="rotate(-90 100 100)" fill="none">${arcs}</g>${art.phase(x.key)}<circle cx="${dx}" cy="${dy}" r="15" class="mark"/><text x="${dx}" y="${dy + 5}" text-anchor="middle">${n(x.day)}</text></svg>`;
+}
+function cycleCard(c, title, id) {
+  const x = cyclePhase(c), next = addDays(today(), x.len - x.day + 1);
+  const range = [addDays(next, -5), addDays(next, -1)].map(d => fmtDate(d, undefined, false)).join(" – ");
+  return `<section class="card cyc"><div class="row sp"><b class="h">${title}</b>${id === store.me ? `<button class="round" data-do="cycle" aria-label="${t("edit")}">${icon("gear")}</button>` : ""}</div>${ring(c, x)}
+    <div class="mid"><h2>${t(x.key)}</h2><small>${t("dayOf", { a: n(x.day), b: n(x.len) })}</small><p>${t(x.key + "Tip")}</p></div>
+    <div class="two"><div><small>${t("pmsDays")}</small><b>${range}</b></div><div><small>${t("nextPeriod")}</small><b>${t("around", { d: fmtDate(next, undefined, false) })}</b></div></div>
+    <button class="btn line" data-cal="${esc(id)}">${icon("cal")} ${t("viewCal")}</button><small class="mid">${t("estimate")}</small></section>`;
+}
+
+const customs = coll => all(coll).map(c => Object.assign([c.name, c.emoji], { own: true }));
+const nameOf = row => row.own ? row[0] : t(row[0]);
+const hit = (row, q) => !q || nameOf(row).toLowerCase().includes(q.trim().toLowerCase());
 const moodGrid = () => [...customs("mood"), ...MOODS].filter(m => hit(m, ui.mq)).map(m => `<button class="em${ui.draft.label === m[0] ? " on" : ""}" data-mood="${esc(m[0])}" data-e="${esc(m[1])}" title="${esc(nameOf(m))}" aria-label="${esc(nameOf(m))}" aria-pressed="${ui.draft.label === m[0]}">${esc(m[1])}</button>`).join("") || `<p class="mute">${t("noMatch")}</p>`;
 const actGrid = () => [...customs("act"), ...ACTS].filter(a => hit(a, ui.aq)).map(a => `<button class="act${ui.draft.act === a[0] ? " on" : ""}" data-actv="${esc(a[0])}" aria-pressed="${ui.draft.act === a[0]}"><span>${esc(a[1])}</span><b dir="auto">${esc(nameOf(a))}</b></button>`).join("") || `<p class="mute">${t("noMatch")}</p>`;
 function current() {
@@ -74,21 +94,38 @@ function status() {
 
 function events() {
   const past = all("events").filter(e => e.date < today()).sort((a, b) => a.date < b.date ? 1 : -1);
-  return `<div class="tabs">${["up", "past"].map(k => `<button data-ev="${k}" class="${ui.ev === k ? "on" : ""}" aria-pressed="${ui.ev === k}">${t(k === "up" ? "upcoming" : "past")}</button>`).join("")}</div>` + (ui.ev === "up"
-    ? upcoming().map(eventCard).join("") || empty("noEvents")
-    : past.map(e => `<button class="card ev" data-event="${esc(e.id)}"><span class="evi">${esc(e.icon)}</span><span class="grow"><b dir="auto">${esc(eventTitle(e))}</b><small>${fmtDate(e.date)}</small></span><small>${t("dAgo", { n: n(daysBetween(e.date, today())) })}</small></button>`).join("") || empty("noPast"));
+  return header() + `<div class="tabs">${["up", "past"].map(k => `<button data-ev="${k}" class="${ui.ev === k ? "on" : ""}" aria-pressed="${ui.ev === k}">${t(k === "up" ? "upcoming" : "past")}</button>`).join("")}</div>` + (ui.ev === "up"
+    ? upcoming().map(eventCard).join("") || empty("noEvents", "event", "setDate")
+    : past.map(e => `<button class="card ev" data-event="${esc(e.id)}"><span class="evi">${esc(e.icon)}</span><span class="grow"><b>${eventTitle(e)}</b><small>${fmtDate(e.date)}</small></span><small>${t("dAgo", { n: n(daysBetween(e.date, today())) })}</small></button>`).join("") || empty("noPast"));
 }
 
+const dayOf = d => d.date || today(new Date(d.ts));
 function entries() {
-  const q = ui.q.trim().toLowerCase();
-  return all("diary").filter(d => (!ui.cat || d.cat === ui.cat) && (!q || (d.title + " " + d.text).toLowerCase().includes(q))).sort((a, b) => b.ts - a.ts).map(d => {
-    const c = CATS.find(x => x[0] === d.cat), own = d.author === store.me;
-    return `<article class="card"><div class="row sp"><h2 dir="auto">${esc(d.title)}</h2><span class="mid2">${esc(d.mood)}</span></div><small>${c ? `${c[1]} ${esc(nameOf(c))} · ` : ""}${esc(who(d.author))} · ${fmtDate(today(new Date(d.ts)))}</small><p class="pre" dir="auto">${esc(d.text)}</p>${own ? `<button class="link" data-diary="${esc(d.id)}">${t("edit")}</button>` : ""}</article>`;
-  }).join("") || (all("diary").length ? `<p class="mute mid">${t("noMatch")}</p>` : empty("noDiary"));
+  const q = ui.q.trim().toLowerCase(), dir = ui.sort === "new" ? -1 : 1;
+  const text = d => [d.title, d.text, dayOf(d), fmtDate(dayOf(d)), fmtDate(dayOf(d), "g"), fmtDate(dayOf(d), "j")].join(" ").toLowerCase();
+  return all("diary").filter(d => (!ui.cat || d.cat === ui.cat) && (!q || text(d).includes(q))).sort((a, b) => dir * (dayOf(a) < dayOf(b) ? -1 : dayOf(a) > dayOf(b) ? 1 : a.ts - b.ts)).map(d => {
+    const c = CATS.find(x => x[0] === d.cat), own = d.author === store.me, ph = d.photos || [];
+    return `<article class="card"><div class="row sp"><h2 dir="auto">${esc(d.title)}</h2><span class="mid2">${esc(d.mood)}</span></div><small>${c ? `${c[1]} ${t("c_" + c[0])} · ` : ""}<bdi>${esc(who(d.author))}</bdi> · ${fmtDate(dayOf(d))}</small>${ph.length ? `<div class="pics p${ph.length}">${ph.map(p => `<button data-photo="${esc(p.id)}" data-of="${esc(d.id)}" aria-label="${t("photoQ")}"><img src="${esc(p.thumb)}" alt=""></button>`).join("")}</div>` : ""}<p class="pre" dir="auto">${esc(d.text)}</p>${own ? `<button class="link" data-diary="${esc(d.id)}">${t("edit")}</button>` : ""}</article>`;
+  }).join("") || (all("diary").length ? `<p class="mute mid">${t("noMatch")}</p>` : empty("noDiary", "entry", "firstDiary"));
 }
-const diary = () => `<div class="box flat">${searchBox("dq", "searchDiary", ui.q)}</div><div class="chips scroll">${[["", "", t("all"), t("all")], ...CATS].map(c => `<button class="chip${ui.cat === c[0] ? " on" : ""}" data-cat="${c[0]}" aria-pressed="${ui.cat === c[0]}">${c[1]} ${esc(nameOf(c))}</button>`).join("")}</div><div id="dl">${entries()}</div>`;
+const diary = () => header() + `<div class="box flat">${searchBox("dq", "searchDiary", ui.q)}</div><div class="chips scroll"><button class="chip" data-sort>${ui.sort === "new" ? "↓" : "↑"} ${t(ui.sort === "new" ? "newest" : "oldestF")}</button>${[["", ""], ...CATS].map(c => `<button class="chip${ui.cat === c[0] ? " on" : ""}" data-cat="${c[0]}" aria-pressed="${ui.cat === c[0]}">${c[1]} ${t(c[0] ? "c_" + c[0] : "all")}</button>`).join("")}</div><div id="dl">${entries()}</div>`;
 
-const PAGES = { home, status, events, diary }, FAB = { home: ["camera", "snapT", "snap"], events: ["plus", "newEvent", "event"], diary: ["plus", "newEntry", "entry"] };
+/** "{name} misses you" fills the screen once for each new nudge of the last day. */
+let missing = false;
+export function missOverlay() {
+  const m = theirs("miss");
+  if (missing || !m || m.ts <= +(get("missSeen") || 0) || Date.now() - m.ts > 864e5 || $(".shade")) return;
+  missing = true;
+  const o = document.createElement("div"), name = esc(partnerName());
+  o.className = "missing"; o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true");
+  o.innerHTML = `<button class="round" data-x aria-label="${t("close")}">${icon("x")}</button><div class="stage">${art.missing()}</div><h1>${t("missesYou", { name })}</h1><p>${t("missS", { name, a: n(m.count), b: n(mine("miss")?.day === today() ? mine("miss").count : 0) })}</p><button class="btn" data-too>${t("missToo")} 🥺</button>`;
+  const pop = pushBack(() => close()), close = () => { set("missSeen", String(theirs("miss")?.ts || m.ts)); pop(); o.remove(); missing = false; };
+  $("[data-x]", o).onclick = close;
+  $("[data-too]", o).onclick = () => { close(); sheets.miss(); };
+  document.body.append(o); buzz("medium");
+}
+
+const PAGES = { home, status, events, diary }, FAB = { home: ["camera", "snaps", "snap"], events: ["plus", "newEvent", "event"], diary: ["plus", "newEntry", "entry"] };
 export function render() {
   const f = document.activeElement?.id, el = f && ["mq", "aq", "dq"].includes(f) ? document.activeElement : null, sel = el?.selectionStart, strip = $(".strip")?.scrollLeft;
   const fab = FAB[ui.tab];
@@ -100,7 +137,7 @@ const setTab = tab => { ui.tab = tab; ui.mq = ui.aq = ""; if (tab !== "status") 
 const redraft = () => { $("#cur").innerHTML = current(); $("#mg").innerHTML = moodGrid(); $("#ag").innerHTML = actGrid(); buzz(); };
 
 const DO = {
-  settings: () => sheets.settingsSheet(render), note: sheets.noteSheet, since: sheets.sinceSheet, miss: sheets.miss, invite: sheets.invite, cycle: () => sheets.cycleSheet(),
+  settings: () => settingsPage(render), note: sheets.noteSheet, since: sheets.sinceSheet, miss: sheets.miss, invite: sheets.invite, cycle: () => sheets.cycleSheet(),
   event: () => sheets.eventSheet(), entry: () => sheets.diarySheet(), snap: sheets.snapSheet,
   ownMood: () => sheets.customSheet("mood", c => { Object.assign(ui.draft, { label: c.name, emoji: c.emoji }); redraft(); }),
   ownAct: () => sheets.customSheet("act", c => { ui.draft.act = c.name; redraft(); }),
@@ -123,6 +160,9 @@ export function wire() {
     else if (d.event) sheets.eventSheet(d.event);
     else if (d.diary) sheets.diarySheet(d.diary);
     else if (d.snap) sheets.viewSnap(d.snap);
+    else if (d.photo) sheets.viewPhoto(d.of, d.photo);
+    else if (d.cal) sheets.calendarSheet(d.cal);
+    else if (d.sort !== undefined) { ui.sort = ui.sort === "new" ? "old" : "new"; render(); }
     else if (d.ev) { ui.ev = d.ev; render(); }
     else if (d.cat !== undefined) { ui.cat = d.cat; render(); }
     else if (d.mood) { ui.draft.label = d.mood; ui.draft.emoji = d.e; redraft(); }

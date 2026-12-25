@@ -1,6 +1,6 @@
 import { fromCal, monthDays, today, toCal } from "./dates.js";
 import { icon } from "./art.js";
-import { months, n, prefs, t } from "./i18n.js";
+import { gregorian, months, n, prefs, t } from "./i18n.js";
 
 export const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 export const $ = (s, root = document) => root.querySelector(s);
@@ -16,7 +16,17 @@ export function toast(text) {
   e.className = "toast"; e.setAttribute("role", "status"); e.textContent = text;
   document.body.append(e); setTimeout(() => e.remove(), 2600);
 }
-const ERRORS = { expired: "expired", bad_auth: "expired", not_configured: "notReady", too_large: "tooBig", already_paired: "notSaved" };
+export async function copy(text) {
+  try { await navigator.clipboard.writeText(text); toast(t("copied")); } catch { window.prompt("", text); }
+}
+let prompter = null;
+/** Remembers the browser's offer to install the app. */
+export const installable = () => addEventListener("beforeinstallprompt", e => { e.preventDefault(); prompter = e; });
+export function addToHome() {
+  if (tg()?.initData && supports("8.0")) tg().addToHomeScreen();
+  else if (prompter) { prompter.prompt(); prompter = null; } else toast(t("cantHome"));
+}
+const ERRORS = { google_required: "googleFail", expired: "expired", bad_auth: "expired", not_configured: "notReady", too_large: "tooBig", already_paired: "notSaved" };
 export const errorText = e => t(ERRORS[e.message] || (e.message === "offline" ? "offline" : "notSaved"));
 /** Runs a save; reports failure and returns false instead of throwing. */
 export async function attempt(fn, ok) {
@@ -28,7 +38,7 @@ export const confirmBox = text => new Promise(r => supports("6.2") ? tg().showCo
 
 export function applyPrefs() {
   const r = document.documentElement;
-  r.lang = prefs.lang; r.dir = prefs.lang === "fa" ? "rtl" : "ltr"; document.title = t("app");
+  r.lang = prefs.lang; r.dir = prefs.rtl ? "rtl" : "ltr"; document.title = t("app");
   const dark = prefs.theme ? prefs.theme === "dark" : (tg()?.initData && tg().colorScheme ? tg().colorScheme === "dark" : matchMedia("(prefers-color-scheme:dark)").matches);
   r.dataset.theme = dark ? "dark" : "light";
   paintBars(getComputedStyle(r).getPropertyValue("--bg").trim());
@@ -50,14 +60,14 @@ export function pushBack(fn) {
   return () => { const i = layers.lastIndexOf(fn); if (i >= 0) layers.splice(i, 1); syncBack(); };
 }
 
-/** Bottom sheet. onSave may return false to keep it open. */
-export function sheet(title, html, onSave, saveLabel = t("save")) {
+/** Bottom sheet, or a whole page with full. onSave may return false to keep it open. */
+export function sheet(title, html, onSave, saveLabel = t("save"), full = false) {
   const s = document.createElement("div"), before = document.activeElement;
-  s.className = "shade";
+  s.className = full ? "shade full" : "shade";
   s.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}" tabindex="-1"><div class="row sp"><h2>${esc(title)}</h2><button class="round" data-close aria-label="${t("close")}">${icon("x")}</button></div>${html}${onSave ? `<button class="btn" data-save>${esc(saveLabel)}</button>` : ""}</div>`;
   document.body.append(s);
   const pop = pushBack(() => s.close());
-  s.close = () => { pop(); s.remove(); before?.focus?.({ preventScroll: true }); };
+  s.close = () => { pop(); s.remove(); before?.focus?.({ preventScroll: true }); $$(".shade").forEach(x => x.refresh?.()); };
   s.addEventListener("click", e => { if (e.target === s || e.target.closest("[data-close]")) s.close(); });
   $(".sheet", s).focus({ preventScroll: true });
   if (onSave) $("[data-save]", s).onclick = async e => {
@@ -83,17 +93,17 @@ const mark = (b, on) => { b.classList.toggle("on", on); b.setAttribute("aria-pre
 export const chosen = root => $(".on[data-v]", root)?.dataset.v || "";
 export const opt = (v, label, on, cls = "chip") => `<button type="button" class="${cls}${on ? " on" : ""}" data-v="${esc(v)}" aria-pressed="${!!on}">${label}</button>`;
 export const seg = (id, items, value) => `<div class="seg" id="${id}">${items.map(([v, l]) => opt(v, esc(l), v === value, "")).join("")}</div>`;
-export const toggle = (id, label, on, ic) => `<label class="toggle">${ic ? icon(ic) : ""}<span>${esc(label)}</span><input type="checkbox" role="switch" id="${id}" ${on ? "checked" : ""}></label>`;
+export const toggle = (id, label, on, ic, sub) => `<label class="toggle">${ic ? icon(ic) : ""}<span>${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ""}</span><input type="checkbox" role="switch" id="${id}" ${on ? "checked" : ""}></label>`;
 
-/** Wheel date picker (Gregorian or Solar Hijri) in el; returns {value, cal}. Values are always ISO dates. */
+/** Wheel date picker (Gregorian or Solar Hijri) in el; returns {value, cal, show()}. Values are always ISO dates. */
 export function datePicker(el, { value = "", from = -100, to = 0, onChange } = {}) {
   const H = 44, now = today(), p = { value, cal: prefs.calendar };
-  let cur, cols;
+  let cur, cols, names;
   const range = i => {
     const y = toCal(p.cal, now)[0];
     return i === 0 ? [y + from, y + to] : i === 1 ? [1, 12] : [1, monthDays(p.cal, cur[0], cur[1])];
   };
-  const label = (i, v) => i === 1 ? months(p.cal)[v - 1] : n(v);
+  const label = (i, v) => i === 1 ? names[v - 1] : n(v);
   const fill = i => {
     const [a, b] = range(i);
     cur[i] = Math.min(b, Math.max(a, cur[i]));
@@ -104,7 +114,7 @@ export function datePicker(el, { value = "", from = -100, to = 0, onChange } = {
   const light = i => { const k = cur[i] - range(i)[0]; [...cols[i].children].forEach((c, j) => { c.className = j === k ? "on" : Math.abs(j - k) === 1 ? "near" : ""; }); };
   const emit = () => { p.value = fromCal(p.cal, ...cur); onChange?.(p.value); };
   const build = () => {
-    cur = toCal(p.cal, p.value || "2000-01-01");
+    names = months(p.cal); cur = toCal(p.cal, p.value || "2000-01-01");
     if (!p.value && to > 0) cur = toCal(p.cal, now);
     el.innerHTML = seg("", [["g", t("greg")], ["j", t("jal")]], p.cal) + `<div class="wheel">${[1, 2, 0].map(i => `<div data-c="${i}" tabindex="0" role="listbox"></div>`).join("")}</div>`;
     cols = []; $$("[data-c]", el).forEach(c => { cols[c.dataset.c] = c; });
@@ -122,13 +132,15 @@ export function datePicker(el, { value = "", from = -100, to = 0, onChange } = {
     });
     choice($(".seg", el), v => { p.cal = v; prefs.set("cal", v); build(); });
   };
+  p.show = build;
   build();
   if (value || to > 0) p.value = fromCal(p.cal, ...cur);
   return p;
 }
 export function fmtDate(s, cal = prefs.calendar, year = true) {
+  if (cal !== "j") return gregorian(s, year);
   const [y, m, d] = toCal(cal, s);
-  return `${n(d)} ${months(cal)[m - 1]}${year ? " " + n(y) : ""}`;
+  return `${n(d)} ${months("j")[m - 1]}${year ? " " + n(y) : ""}`;
 }
 
 /** Reads a photo and re-encodes it as JPEG: at most `max` px, and small enough to store. */
@@ -149,10 +161,11 @@ export async function readPhoto(file, max, { square = false, bytes = 450000 } = 
     }
   } finally { URL.revokeObjectURL(url); }
 }
-export function pickFile(capture) {
+/** One image, or with many an array of images. Null when the person backs out. */
+export function pickFile(capture, many) {
   return new Promise(r => {
     const i = document.createElement("input");
-    i.type = "file"; i.accept = "image/*"; if (capture) i.capture = "environment";
-    i.onchange = () => r(i.files[0]); i.oncancel = () => r(null); i.click();
+    i.type = "file"; i.accept = "image/*"; i.multiple = !!many; if (capture) i.capture = "environment";
+    i.onchange = () => r(many ? [...i.files] : i.files[0]); i.oncancel = () => r(null); i.click();
   });
 }

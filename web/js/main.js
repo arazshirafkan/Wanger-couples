@@ -1,12 +1,14 @@
 import { art } from "./art.js";
+import { finishSignIn, signedIn } from "./auth.js";
 import { daysBetween, today } from "./dates.js";
-import { prefs, t } from "./i18n.js";
-import { load, one, put, start, startDemo, store } from "./store.js";
+import { firstLang, get, prefs, set, setLang, t } from "./i18n.js";
+import { join, load, one, put, start, startDemo, store } from "./store.js";
+import { browserPage, loginView } from "./login.js";
 import { onboard } from "./onboarding.js";
-import { render, wire } from "./screens.js";
-import { $, applyPrefs, errorText, initBack, tg } from "./ui.js";
+import { missOverlay, render, wire } from "./screens.js";
+import { $, applyPrefs, errorText, initBack, installable, tg, toast } from "./ui.js";
 
-const SYNC_MS = 8000;
+const SYNC_MS = 8000, DEAD = ["expired", "bad_auth"];
 let live = false, timer;
 
 const message = (text, retry) => {
@@ -27,42 +29,66 @@ async function bumpStreak() {
 }
 async function sync() {
   clearTimeout(timer);
+  if (!live) return;
   if (!document.hidden) {
-    try { await load(); await bumpStreak(); }
-    catch (e) { if (e.message === "expired" || e.message === "bad_auth") { live = false; return message(errorText(e)); } }
+    try { await load(); missOverlay(); await bumpStreak(); }
+    catch (e) {
+      if (e.message === "google_required") return location.reload();  // logged out on another device
+      if (DEAD.includes(e.message)) { live = false; return message(errorText(e)); }
+    }
   }
   timer = setTimeout(sync, SYNC_MS);
 }
 
-async function boot(user) {
-  try { await load(); } catch (e) {
-    const fatal = ["expired", "bad_auth"].includes(e.message);
-    return message(errorText(e), fatal ? null : () => boot(user));
+/** An invite link that was opened in a browser. */
+async function useInvite() {
+  const code = get("join");
+  if (!code || store.demo) return;
+  const r = await join(code);
+  set("join", null);
+  if (r === "joined") { await load(); toast(t("joined")); } else if (r === "invalid" || r === "full") toast(t("joinBad"));
+}
+
+async function boot(tgUser) {
+  try { await load(); if (!tgUser) await useInvite(); } catch (e) {
+    if (e.message === "google_required") { await loginView(tgUser); return boot(tgUser); }
+    return message(errorText(e), DEAD.includes(e.message) ? null : () => boot(tgUser));
   }
-  if (!prefs.chosen && store.serverLang) { prefs.set("lang", store.serverLang); applyPrefs(); }
-  if (!one("meta", "u" + store.me)?.done) await onboard(user?.first_name);
+  if (!prefs.chosen && store.serverLang) { await setLang(store.serverLang).catch(() => {}); applyPrefs(); }
+  if (!one("meta", "u" + store.me)?.done) await onboard(tgUser?.first_name || store.name);
   live = true;
-  render(); scrollTo(0, 0);
+  render(); scrollTo(0, 0); missOverlay();
   bumpStreak();
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && live) sync(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(); });
   timer = setTimeout(sync, SYNC_MS);
 }
 
 (async () => {
-  applyPrefs();
   // Read before anything else: Telegram passes the signed launch data in the URL fragment.
-  const fromHash = new URLSearchParams(location.hash.slice(1)).get("tgWebAppData");
-  await telegramReady();
-  const init = tg()?.initData || fromHash;
+  const init0 = new URLSearchParams(location.hash.slice(1)).get("tgWebAppData"), q = new URLSearchParams(location.search);
+  applyPrefs();
+  if (init0) await telegramReady();
+  const init = tg()?.initData || init0;
+  let tgUser = null;
+  try { tgUser = init && JSON.parse(new URLSearchParams(init).get("user")); } catch { /* the server decides whether it is valid */ }
+  try { await setLang(firstLang(q.get("lang"), tgUser?.language_code)); }
+  catch { return message("Could not load. Check your connection.", () => location.reload()); }
   if (tg()?.initData) { tg().ready(); tg().expand(); tg().onEvent("themeChanged", applyPrefs); }
   matchMedia("(prefers-color-scheme:dark)").addEventListener("change", applyPrefs);
-  applyPrefs(); initBack();
-  const changed = () => { if (live) render(); };
-  if (init) start(init, changed);
-  else if (new URLSearchParams(location.search).has("demo")) startDemo(changed);
-  else return message(t("openBot"));
-  wire();
-  let user = null;
-  try { user = JSON.parse(new URLSearchParams(init).get("user")); } catch { /* the server decides whether it is valid */ }
-  boot(user);
+  applyPrefs(); initBack(); installable();
+  const changed = () => { if (live) { render(); missOverlay(); } };
+
+  if (init) { start(init, changed); wire(); return boot(tgUser || {}); }
+  if (q.has("demo")) { startDemo(changed); wire(); await loginView(); return boot(); }
+
+  // In a browser: the installable web app, or the page that Telegram opened for Google sign-in.
+  if (q.has("join")) set("join", q.get("join").slice(0, 64));
+  if (q.has("tg")) sessionStorage.setItem("tg", "1");
+  const back = await finishSignIn(q);
+  if (location.search) history.replaceState(null, "", location.pathname);
+  start("", changed); wire();
+  if (back === false) toast(t("googleFail"));
+  if (sessionStorage.getItem("tg")) return browserPage();
+  if (!signedIn()) await loginView();
+  boot();
 })();

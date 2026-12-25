@@ -1,34 +1,21 @@
-// [key, emoji, fa, en, card colour]. Keys and names mirror LABELS in bot/texts.py; tests compare the two.
+// The keys are the text keys in i18n/. [key, emoji, card colour]
 export const MOODS = [
-  ["loved", "😍", "دوست‌داشته‌شده", "Loved", "#ffc9d2"], ["inlove", "🥰", "عاشق", "In love", "#ffc9d2"],
-  ["happy", "😊", "خوشحال", "Happy", "#ffe48f"], ["funny", "😆", "شوخ", "Playful", "#ffe48f"],
-  ["cool", "😎", "ردیف", "Cool", "#bfe3ff"], ["hug", "🤗", "محتاج بغل", "Needs a hug", "#ffd9b0"],
-  ["star", "🤩", "ذوق‌زده", "Excited", "#ffe48f"], ["grateful", "🥹", "قدردان", "Grateful", "#d5efb0"],
-  ["hopeful", "🙂", "امیدوار", "Hopeful", "#d5efb0"], ["silly", "🤪", "خل‌وچل", "Silly", "#d5efb0"],
-  ["calm", "😌", "آروم", "Calm", "#bdebe5"], ["party", "🥳", "تو حال جشن", "Celebrating", "#e0d2ff"],
-  ["missing", "🥺", "دلتنگ", "Missing you", "#e0d2ff"], ["tired", "😴", "خسته", "Tired", "#cfd8ea"],
-  ["meh", "😑", "بی‌حوصله", "Meh", "#dcdad6"], ["sad", "😢", "غمگین", "Sad", "#bfdcf7"],
-  ["annoyed", "😤", "کلافه", "Annoyed", "#ffcbb5"], ["angry", "😡", "عصبانی", "Angry", "#ffb9ae"],
-  ["anxious", "😰", "مضطرب", "Anxious", "#cfd8ea"], ["sick", "🤒", "مریض", "Not well", "#d8e6c5"],
+  ["loved", "😍", "#ffc9d2"], ["inlove", "🥰", "#ffc9d2"], ["happy", "😊", "#ffe48f"], ["funny", "😆", "#ffe48f"], ["cool", "😎", "#bfe3ff"],
+  ["hug", "🤗", "#ffd9b0"], ["star", "🤩", "#ffe48f"], ["grateful", "🥹", "#d5efb0"], ["hopeful", "🙂", "#d5efb0"], ["silly", "🤪", "#d5efb0"],
+  ["calm", "😌", "#bdebe5"], ["party", "🥳", "#e0d2ff"], ["lovecat", "😻", "#ffc9d2"], ["happycat", "😸", "#ffe48f"], ["missing", "🥺", "#e0d2ff"],
+  ["tired", "😴", "#cfd8ea"], ["meh", "😑", "#dcdad6"], ["sad", "😢", "#bfdcf7"], ["annoyed", "😤", "#ffcbb5"], ["angry", "😡", "#ffb9ae"],
+  ["anxious", "😰", "#cfd8ea"], ["sick", "🤒", "#d8e6c5"], ["hot", "🥵", "#ffcbb5"], ["cold", "🥶", "#bfe3ff"], ["dizzy", "😵‍💫", "#dcdad6"], ["naughty", "😈", "#e0d2ff"],
 ];
 export const ACTS = [
-  ["sleeping", "🛌", "خواب", "Sleeping"], ["working", "💼", "سر کار", "Working"],
-  ["studying", "📝", "درس خوندن", "Studying"], ["eating", "🍽️", "غذا خوردن", "Eating"],
-  ["cooking", "🍳", "آشپزی", "Cooking"], ["coffee", "☕", "قهوه", "Coffee"],
-  ["commuting", "🚌", "تو راه", "Commuting"], ["gym", "🏋️", "ورزش", "Working out"],
-  ["walking", "🚶", "پیاده‌روی", "Walking"], ["movie", "🍿", "فیلم دیدن", "Watching a movie"],
-  ["gaming", "🎮", "بازی", "Gaming"], ["reading", "📚", "کتاب خوندن", "Reading"],
-  ["shopping", "🛒", "خرید", "Shopping"], ["cleaning", "🧹", "تمیزکاری", "Cleaning"],
-  ["chilling", "🛋️", "استراحت", "Chilling"], ["thinking", "💭", "به فکر تو", "Thinking about you"],
+  ["sleeping", "🛌"], ["working", "💼"], ["studying", "📝"], ["eating", "🍽️"], ["cooking", "🍳"], ["coffee", "☕"], ["commuting", "🚌"], ["gym", "🏋️"], ["walking", "🚶"],
+  ["movie", "🍿"], ["gaming", "🎮"], ["reading", "📚"], ["shopping", "🛒"], ["cleaning", "🧹"], ["chilling", "🛋️"], ["pet", "🐾"], ["thinking", "💭"], ["call", "📱"],
 ];
-export const CATS = [
-  ["date", "🌹", "قرار", "Date night"], ["travel", "✈️", "سفر", "Travel"], ["milestone", "🏆", "نقطه‌ی عطف", "Milestone"],
-  ["gift", "🎁", "هدیه", "Gift"], ["makeup", "🤝", "قهر و آشتی", "Fight & make up"], ["random", "✨", "همین‌جوری", "Random"],
-];
-export const SOURCES = [
-  ["instagram", "camera", "اینستاگرام", "Instagram"], ["telegram", "send", "تلگرام", "Telegram"],
-  ["x", "at", "ایکس (توییتر)", "X (Twitter)"], ["friend", "heart", "دوست یا پارتنرم", "Friend or partner"],
-  ["search", "search", "جست‌وجوی وب", "Web search"], ["other", "dots", "جای دیگه", "Somewhere else"],
-];
-export const EVENT_ICONS = ["🎂", "❤️", "💍", "🎁", "✈️", "🎉", "🍽️", "🎬"];
-export const PICK_EMOJI = ["😀", "😇", "🤠", "🤓", "🫠", "😵‍💫", "🤯", "😈", "👻", "🐱", "🐻", "🐣", "🌈", "🔥", "⚡", "🌙", "🎨", "🎸", "⚽", "🏖️", "🧩", "🍰", "🧋", "🚗"];
+/** Diary categories; their text keys start with c_ */
+export const CATS = [["date", "🌹"], ["travel", "✈️"], ["milestone", "🏆"], ["gift", "🎁"], ["makeup", "🤝"], ["random", "✨"]];
+/** [key, icon, brand name or text key] */
+export const SOURCES = [["instagram", "camera", "Instagram"], ["telegram", "send", "Telegram"], ["x", "at", "X"], ["friend", "heart", "s_friend"], ["store", "phone", "s_store"], ["search", "search", "s_search"], ["other", "dots", "s_other"]];
+/** [stored reason, text key] */
+export const REASONS = [["breakup", "rBreakup"], ["pause", "rPause"], ["switch", "rSwitch"], ["privacy", "rPrivacy"], ["other", "rOther"]];
+export const EVENT_ICONS = ["❤️", "🎂", "💍", "🌹", "🎁", "✈️", "🎉", "🍽️", "🎬", "🏖️", "🎓", "🏠"];
+export const PICK_EMOJI = ["😀", "😇", "🤠", "🤓", "🫠", "🤯", "👻", "🐱", "🐻", "🐣", "🌈", "🔥", "⚡", "🌙", "🎨", "🎸", "⚽", "🏖️", "🧩", "🍰", "🧋", "🚗", "💃", "🌸"];
+export const PHASES = { period: "#f0706b", follicular: "#8ed3b0", ovulation: "#ffc83d", luteal: "#b7a1f5", pms: "#ff9f7a" };

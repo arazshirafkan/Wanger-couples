@@ -1,24 +1,26 @@
 import { art, icon } from "./art.js";
 import { MOODS, SOURCES } from "./data.js";
 import { today } from "./dates.js";
-import { n, nameOf, prefs, t } from "./i18n.js";
+import { n, prefs, t } from "./i18n.js";
 import { mine, one, put, store } from "./store.js";
 import { $, applyPrefs, attempt, choice, datePicker, esc, opt, paintBars, pickFile, pushBack, readPhoto, sheet, toast, toggle } from "./ui.js";
 import { cycleSheet } from "./sheets.js";
 
 const app = () => $("#app");
-export const privacySheet = () => sheet(t("privacy"), `<p class="pre">${esc(t("privacyText"))}</p>`);
+/** key: "privacy" | "terms" */
+export const textSheet = key => sheet(t(key), `<p class="pre">${esc(t(key + "Text"))}</p>`);
+const sourceName = s => s[2].startsWith("s_") ? t(s[2]) : s[2];
 
-/** First run: welcome → six short steps → terms → tour. Resolves when everything is saved. */
+/** First run after sign-in: six short steps → terms → tour. Resolves when everything is saved. */
 export function onboard(tgName) {
   const old = one("meta", "u" + store.me) || {}, last = mine("status");
   const d = { name: old.name || tgName || "", bday: old.bday || "", gender: old.gender || "", photo: old.photo || "", src: old.src || "", mood: last?.label || "", track: false };
   return new Promise(resolve => {
-    let step = 0, pop = null;
-    const go = k => { step = k; pop?.(); pop = k ? pushBack(() => go(step - 1)) : null; draw(); scrollTo(0, 0); };
+    let step = 1, pop = null;
+    const go = k => { step = k; pop?.(); pop = k > 1 ? pushBack(() => go(step - 1)) : null; draw(); scrollTo(0, 0); };
 
     const frame = (title, sub, body, ok, button) => {
-      app().innerHTML = `<div class="ob"><header class="obh"><button class="round" id="bk" aria-label="${t("back")}">${icon("back", "flip")}</button>${art.logo()}<i style="width:${step / 6 * 100}%"></i></header>
+      app().innerHTML = `<div class="ob"><header class="obh"><button class="round" id="bk" ${step > 1 ? "" : `style="visibility:hidden"`} aria-label="${t("back")}">${icon("back", "flip")}</button>${art.logo()}<i style="width:${step / 6 * 100}%"></i></header>
         <h1>${esc(t(title))}</h1><p class="mute">${esc(t(sub))}</p>${body}
         <footer>${button ? `<button class="btn" id="nx">${esc(t(button))}</button>` : `<button class="go" id="nx" aria-label="${t("next")}">${icon("next", "flip")}</button>`}</footer></div>`;
       $("#bk").onclick = () => go(step - 1);
@@ -28,11 +30,7 @@ export function onboard(tgName) {
     const enable = ok => { $("#nx").disabled = !ok; };
 
     const steps = [
-      () => {
-        app().innerHTML = `<div class="ob hero"><div class="seg langs" id="lg">${opt("fa", "فارسی", prefs.lang === "fa", "")}${opt("en", "English", prefs.lang === "en", "")}</div>${art.hero()}<h1>${t("heroTitle")}</h1><p class="mute">${t("heroSub")}</p><button class="btn" id="nx">${t("begin")}</button><p class="mute small">${t("viaTg")}</p></div>`;
-        choice($("#lg"), v => { prefs.set("lang", v); applyPrefs(); draw(); });
-        $("#nx").onclick = () => { prefs.set("lang", prefs.lang); go(1); };
-      },
+      null,
       () => {
         frame("nameQ", "nameS", `<div class="namecard">${art.card()}<div><b>${t("hiIm")}</b><span id="nm" dir="auto"></span></div></div><label class="fld">${t("yourName")}<span class="inp">${icon("user")}<input id="name" maxlength="40" autocomplete="given-name" dir="auto" value="${esc(d.name)}"></span></label>`, d.name.trim());
         const show = () => { d.name = $("#name").value; $("#nm").textContent = d.name.trim() || "…"; enable(d.name.trim()); };
@@ -55,18 +53,18 @@ export function onboard(tgName) {
         $("#ph").onclick = async () => { const f = await pickFile(); if (!f) return; try { d.photo = await readPhoto(f, 256, { square: true, bytes: 60000 }); show(); } catch { toast(t("badPhoto")); } };
       },
       () => {
-        frame("srcQ", "srcS", `<div class="list" id="sr">${SOURCES.map(s => opt(s[0], icon(s[1]) + esc(nameOf(s)), d.src === s[0], "tile")).join("")}</div>`, true);
+        frame("srcQ", "srcS", `<div class="list" id="sr">${SOURCES.map(s => opt(s[0], icon(s[1]) + esc(sourceName(s)), d.src === s[0], "tile")).join("")}</div>`, true);
         $(".ob h1").insertAdjacentHTML("beforebegin", `<div class="aside">${art.look()}</div>`);
         choice($("#sr"), v => { d.src = v; }, { optional: true });
       },
       () => {
         const emoji = () => MOODS.find(m => m[0] === d.mood)?.[1] || "❔";
-        frame("moodQ", "moodS", `<div id="sg">${art.sign(emoji())}</div><div class="chips" id="md">${MOODS.slice(0, 13).map(m => opt(m[0], `${m[1]} ${esc(nameOf(m))}`, d.mood === m[0])).join("")}</div>`, d.mood, "letsGo");
+        frame("moodQ", "moodS", `<div id="sg">${art.sign(emoji())}</div><div class="chips" id="md">${MOODS.slice(0, 15).map(m => opt(m[0], `${m[1]} ${t(m[0])}`, d.mood === m[0])).join("")}</div>`, d.mood, "letsGo");
         choice($("#md"), v => { d.mood = v; $("#sg").innerHTML = art.sign(emoji()); enable(true); });
       },
       () => {
-        app().innerHTML = `<div class="ob terms"><div class="shield">${icon("shield")}</div><h1>${t("termsQ")}</h1><p>${t("termsS")}</p><button class="btn line" id="pr">${icon("shield")} ${t("privacy")}</button><button class="btn" id="nx">${t("agree")}</button><button class="btn text" id="bk">${t("back")}</button></div>`;
-        $("#pr").onclick = privacySheet; $("#bk").onclick = () => go(6);
+        app().innerHTML = `<div class="ob terms"><div class="shield">${icon("shield")}</div><h1>${t("termsQ")}</h1><p>${t("termsS")}</p><button class="btn line" id="pr">${icon("shield")} ${t("privacy")}</button><button class="btn line" id="tr">${icon("doc")} ${t("terms")}</button><button class="btn" id="nx">${t("agree")}</button><button class="btn text" id="bk">${t("back")}</button></div>`;
+        $("#pr").onclick = () => textSheet("privacy"); $("#tr").onclick = () => textSheet("terms"); $("#bk").onclick = () => go(6);
         $("#nx").onclick = async e => {
           e.target.disabled = true;
           const m = MOODS.find(x => x[0] === d.mood), { name, bday, gender, photo, src } = d;
@@ -81,7 +79,7 @@ export function onboard(tgName) {
       },
     ];
     const draw = () => steps[step]();
-    go(0);
+    go(1);
   });
 }
 /** A stored row without the client's bookkeeping fields. */

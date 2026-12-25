@@ -9,22 +9,23 @@ from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, MenuButtonWebApp, Update, WebAppInfo
 from telegram.error import BadRequest, Forbidden, TelegramError
-from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
+from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
 from db import DB
 from logic import next_occurrence, phase_starts_today
-from texts import QUESTIONS, label, t
+from texts import QUESTIONS, TEXTS, label, pick, t
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines contain the bot token
 log = logging.getLogger("bot")
 
+LINK = "g_"  # start parameter of an account link code
 REQUIRED = ("BOT_TOKEN", "APP_URL", "SUPABASE_URL", "SUPABASE_SERVICE_KEY")
 TZ = ZoneInfo(os.getenv("TZ_NAME") or "Asia/Tehran")
 QUESTION_HOUR = int(os.getenv("QUESTION_HOUR") or 20)
 REMINDER_HOUR = int(os.getenv("REMINDER_HOUR") or 9)
-DEFAULT_LANG = os.getenv("DEFAULT_LANG") or "fa"
+DEFAULT_LANG = os.getenv("DEFAULT_LANG") or "en"
 APP_URL = (os.getenv("APP_URL") or "").rstrip("/")
 
 
@@ -33,7 +34,7 @@ def now():
 
 
 def lang_of(row):
-    return row.get("lang") or DEFAULT_LANG
+    return pick(row.get("lang"), DEFAULT_LANG)
 
 
 def open_button(lang):
@@ -55,35 +56,64 @@ async def send(bot, tg_id, text, photo=None, **kw):
     return True
 
 
-async def start(u: Update, c: ContextTypes.DEFAULT_TYPE):
-    user, db = u.effective_user, c.bot_data["db"]
-    r = await db.rpc("bot_start", p_tg=user.id, p_name=user.first_name, p_code=c.args[0] if c.args else None)
-    lang = lang_of(r)
+async def greet(c, chat_id, lang, r):
+    """What a signed-in person sees after /start or after linking their account."""
     # Pairing first: a cosmetic failure below must not hide it.
-    if r["status"] == "joined":
-        await send(c.bot, r["partner"], t(r["partner_lang"] or DEFAULT_LANG, "partner_joined", name=r["name"]))
+    if r["status"] == "joined" and r["partner"]:
+        await send(c.bot, r["partner"], t(lang_of({"lang": r["partner_lang"]}), "partner_joined", name=r["name"]))
     try:
-        await c.bot.set_chat_menu_button(user.id, MenuButtonWebApp(t(lang, "menu"), WebAppInfo(APP_URL)))
+        await c.bot.set_chat_menu_button(chat_id, MenuButtonWebApp(t(lang, "menu"), WebAppInfo(APP_URL)))
     except TelegramError as e:
         log.warning("menu button: %s", e)
     if r["status"] != "ready":
-        await u.message.reply_text(t(lang, r["status"], name=r["partner_name"]))
+        await send(c.bot, chat_id, t(lang, r["status"], name=r["partner_name"]))
     if r["invite"]:
-        link = f"https://t.me/{c.bot.username}?start={r['invite']}"
-        await u.message.reply_text(t(lang, "invite", link=link))
-    await u.message.reply_text(t(lang, "ready", name=r["name"]), reply_markup=open_button(lang))
-    c.user_data["lang"] = lang
+        await send(c.bot, chat_id, t(lang, "invite", link=f"https://t.me/{c.bot.username}?start={r['invite']}"))
+    await send(c.bot, chat_id, t(lang, "ready", name=r["name"]), reply_markup=open_button(lang))
+
+
+async def start(u: Update, c: ContextTypes.DEFAULT_TYPE):
+    user, db, code = u.effective_user, c.bot_data["db"], c.args[0] if c.args else None
+    lang = pick(user.language_code, DEFAULT_LANG)
+    if code and code.startswith(LINK):  # back from Google sign-in
+        email = await db.rpc("bot_link_info", p_code=code[len(LINK):])
+        yes = InlineKeyboardMarkup([[InlineKeyboardButton(t(lang, "yes"), callback_data=code)]])
+        # Ask first: otherwise someone could trick a person into linking to a stranger's account.
+        await send(c.bot, user.id, t(lang, "confirm", email=email) if email else t(lang, "expired"),
+                   reply_markup=yes if email else open_button(lang))
+        return
+    r = await db.rpc("bot_start", p_tg=user.id, p_code=code)
+    if r["status"] == "login":
+        await send(c.bot, user.id, t(lang, "login"), reply_markup=open_button(lang))
+    else:
+        await greet(c, user.id, r["lang"] or lang, r)
+
+
+async def link(u: Update, c: ContextTypes.DEFAULT_TYPE):
+    q, user = u.callback_query, u.effective_user
+    await q.answer()
+    lang = pick(user.language_code, DEFAULT_LANG)
+    r = await c.bot_data["db"].rpc("bot_link", p_tg=user.id, p_code=q.data[len(LINK):], p_lang=lang)
+    try:
+        await q.edit_message_reply_markup(None)
+    except TelegramError:
+        pass
+    if r["status"] == "expired":
+        await send(c.bot, user.id, t(lang, "expired"), reply_markup=open_button(lang))
+    else:
+        await greet(c, user.id, r["lang"] or lang, r)
 
 
 async def answer(u: Update, c: ContextTypes.DEFAULT_TYPE):
     since = (now().date() - dt.timedelta(days=1)).isoformat()  # last night's question can still be answered
     r = await c.bot_data["db"].rpc("bot_answer", p_tg=u.effective_user.id, p_text=u.message.text, p_since=since)
     if r["status"] != "both":
-        lang = c.user_data.get("lang", DEFAULT_LANG)
-        markup = open_button(lang) if r["status"] == "none" else None
-        await u.message.reply_text(t(lang, r["status"]), reply_markup=markup)
+        lang = r.get("lang") or pick(u.effective_user.language_code, DEFAULT_LANG)
+        await send(c.bot, u.effective_user.id, t(lang, r["status"]), reply_markup=open_button(lang) if r["status"] == "none" else None)
         return
     for m in r["answers"]:
+        if not m["tg_id"]:
+            continue
         # One message per answer: two long answers together would pass Telegram's length limit.
         await send(c.bot, m["tg_id"], t(lang_of(m), "answers"))
         for a in r["answers"]:
@@ -118,27 +148,18 @@ async def deliver(c: ContextTypes.DEFAULT_TYPE):
 def reminder_messages(rows, today):
     """(tg_id, text) for every reminder due today."""
     for r in rows:
-        d = r["data"]
+        d, lang = r["data"], lang_of(r)
         try:
             if r["coll"] == "events":
                 o = next_occurrence(d, today)
                 n = (o - today).days if o else None
-                if n not in (0, 1, 7):
-                    continue
-                owner = next((m for m in r["members"] if r["id"] == f"bday_{m['tg_id']}"), None)
-                for m in r["members"]:
-                    lang = lang_of(m)
-                    title = t(lang, "bday", name=owner["name"]) if owner else d["title"]
-                    yield m["tg_id"], t(lang, f"in{n}", icon=d.get("icon") or "🎂", title=title)
-            else:
-                key = phase_starts_today(d, today) if d.get("start") else None
-                owner = next((m for m in r["members"] if str(m["tg_id"]) == r["id"]), None)
-                if not key or not owner:
-                    continue
-                for m in r["members"]:
-                    if m is not owner:
-                        lang = lang_of(m)
-                        yield m["tg_id"], t(lang, key, name=owner["name"]) + "\n" + t(lang, "estimate")
+                if n in (0, 1, 7):
+                    title = t(lang, "bday", name=r["owner"]) if r["owner"] else d["title"]
+                    yield r["tg_id"], t(lang, f"in{n}", icon=d.get("icon") or "🎂", title=title)
+            elif d.get("start"):
+                key = phase_starts_today(d, today)
+                if key:
+                    yield r["tg_id"], t(lang, key, name=r["owner"])
         except (KeyError, ValueError, TypeError) as e:
             log.warning("skipping bad %s row: %s", r["coll"], e)
 
@@ -151,9 +172,9 @@ async def daily(c: ContextTypes.DEFAULT_TYPE):
         for tg_id, text in reminder_messages(await db.rpc("bot_reminders", p_day=today.isoformat()) or [], today):
             await send(c.bot, tg_id, text)
     if at.hour >= QUESTION_HOUR:
-        fa, en = QUESTIONS[today.toordinal() % len(QUESTIONS)]
-        for m in await db.rpc("bot_question", p_day=today.isoformat(), p_q=fa):
-            await send(c.bot, m["tg_id"], t(lang_of(m), "question", q=en if lang_of(m) == "en" else fa))
+        i = today.toordinal() % QUESTIONS
+        for m in await db.rpc("bot_question", p_day=today.isoformat(), p_q=i):
+            await send(c.bot, m["tg_id"], t(lang_of(m), "question", q=TEXTS[lang_of(m)]["questions"][i]))
 
 
 async def on_error(update, c: ContextTypes.DEFAULT_TYPE):
@@ -180,10 +201,11 @@ def main():
     private = filters.ChatType.PRIVATE
     app.add_handler(CommandHandler(["start", "invite"], start, filters=private & filters.UpdateType.MESSAGE))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & private & filters.UpdateType.MESSAGE, answer))
+    app.add_handler(CallbackQueryHandler(link, pattern=f"^{LINK}"))
     app.add_error_handler(on_error)
     app.job_queue.run_repeating(deliver, interval=5, first=3)
     app.job_queue.run_repeating(daily, interval=300, first=10)
-    app.run_polling(allowed_updates=["message"])
+    app.run_polling(allowed_updates=["message", "callback_query"])
 
 
 if __name__ == "__main__":
