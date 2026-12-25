@@ -3,7 +3,7 @@ import { SUPABASE_KEY, SUPABASE_URL } from "../config.js";
 import { signOut, token } from "./auth.js";
 import { prefs } from "./i18n.js";
 
-export const store = { me: "", couple: "", partner: null, bot: "", email: "", name: "", telegram: false, notify: {}, unread: 0, seen: 0, push: "", serverLang: null, demo: false };
+export const store = { me: "", couple: "", partner: null, bot: "", email: "", name: "", telegram: false, notify: {}, unread: 0, seen: 0, push: "", serverLang: null, tz: null, circle: false, question: null, demo: false };
 let init = "", since = 0, docs = new Map(), busy = new Map(), epoch = 0, changed = () => {};
 const key = (c, id) => c + "/" + id;
 
@@ -29,26 +29,7 @@ let rpc = call;
 export function start(initData, onChange) { init = initData; changed = onChange; }
 
 /** In-browser preview without an account or a server: open the page with ?demo */
-export function startDemo(onChange) {
-  store.demo = true; changed = onChange;
-  const now = Date.now(), d = n => new Date(now + n * 864e5).toISOString().slice(0, 10);
-  const moods = ["inlove", "happy", "calm", "tired", "loved", "silly", "sad"], days = Object.fromEntries(Array.from({ length: 26 }, (_, i) => [d(-i), moods[i * 5 % 7]]));
-  const pic = "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><path fill="#8fd0ff" d="M0 0h9v9H0z"/><circle cx="6.5" cy="2.5" r="1" fill="#ffe48f"/><path fill="#6cc067" d="M0 7q3-4 5-1t4-1v4H0z"/></svg>`);
-  const row = (coll, id, data, author = "2") => ({ coll, id, data, author, u: now, del: false });
-  const rows = [
-    row("meta", "u2", { name: "Nika", done: true }), row("meta", "couple", { since: d(-212) }),
-    row("status", "2", { emoji: "🥰", label: "inlove", act: "coffee", ts: now - 9e5, hist: ["😴", "😊", "🥺", "🤪", "🥰"], days }), row("note", "2", { text: "☕️ + 🌧️ = ❤️", ts: now }),
-    row("cycle", "2", { start: d(-2), end: null, len: 28, per: 5, share: true, base: { len: 28, per: 5 }, periods: [{ s: d(-58), e: d(-54) }, { s: d(-30), e: d(-26) }, { s: d(-2), e: null }] }),
-    row("events", "e1", { title: "Shiraz", plan: "Hafez, then faloodeh", date: d(5), icon: "✈️", repeat: "none" }),
-    row("events", "e2", { title: "First date", date: d(-190), icon: "❤️", repeat: "year" }),
-    row("diary", "d1", { title: "Rainy walk", text: "We got soaked and laughed all the way home.", cat: "date", mood: "🥰", date: d(-2), ts: now - 2e8, photos: [{ id: "p1", thumb: pic }] }),
-  ];
-  const talk = [["2", "Did you get home?"], ["1", "Yes, just now 🏡"], ["2", "Good. Sleep well ❤️"]].map(([author, text], i) => ({ id: i + 1, author, kind: "text", text, key: "k" + i, ts: now - 9e5 + i * 6e4 }));
-  rpc = async (name, a) => name === "app_chat" ? { now, msgs: a.p_since || a.p_before ? [] : talk, read: 2, seen: Date.now() }
-    : name === "app_send" ? { id: Date.now(), ts: Date.now() } : name === "app_load"
-    ? { me: "1", couple: "demo", now, bot: "demo_bot", lang: null, email: "you@gmail.com", notify: {}, unread: 1, seen: now, push: "", partner: { id: "2", name: "Nika" }, docs: since ? [] : rows }
-    : name === "app_put" ? Date.now() : name === "app_invite" ? "DEMOCODE2345" : null;
-}
+export async function startDemo(onChange) { store.demo = true; changed = onChange; rpc = (await import("./demo.js")).fakeServer(); }
 
 function apply(rows) {
   let dirty = false;
@@ -69,8 +50,8 @@ export async function load() {
     docs = new Map(); since = 0; store.couple = ""; epoch++;
     return load();
   }
-  const state = () => JSON.stringify([store.partner, store.couple, store.unread, store.push]), before = state();
-  Object.assign(store, { me: r.me, couple: r.couple, partner: r.partner, bot: r.bot, serverLang: r.lang, email: r.email, name: r.name, telegram: r.telegram, notify: r.notify || {}, unread: r.unread || 0, seen: r.seen, push: r.push });
+  const state = () => JSON.stringify([store.partner, store.couple, store.unread, store.push, store.question, store.circle]), before = state();
+  Object.assign(store, { me: r.me, couple: r.couple, partner: r.partner, bot: r.bot, serverLang: r.lang, email: r.email, name: r.name, telegram: r.telegram, notify: r.notify || {}, unread: r.unread || 0, seen: r.seen, push: r.push, tz: r.tz, circle: !!r.circle, question: r.question });
   since = r.now;
   if (apply(r.docs) || before !== state()) changed();
 }
@@ -117,6 +98,12 @@ export const send = message => rpc("app_send", message);
 export const unsend = id => rpc("app_unsend", { p_id: id });
 export const pushOn = sub => rpc("app_push", { p_sub: sub });
 export const pushOff = endpoint => rpc("app_push_off", { p_endpoint: endpoint });
+export const saveZone = tz => rpc("app_tz", { p_tz: tz });
+export const exportData = () => rpc("app_export", {});
+export async function answer(text) { await rpc("app_answer", { p_text: text }); await load(); }
+export const answers = () => rpc("app_answers", {});
+/** The women's circles; name: the function without its app_ prefix. */
+export const circle = (name, args = {}) => rpc("app_" + name, args);
 export async function unpair() { await rpc("app_unpair", {}); if (!store.demo) await load(); }
 function forget() { epoch++; docs = new Map(); since = 0; store.couple = ""; store.partner = null; }
 export async function logOut() { if (init) await rpc("app_unlink", {}); else await signOut(); forget(); }

@@ -100,3 +100,5 @@ export const periodAt = (periods, day) => periods.findLast(p => p.s <= day && da
 export const addDays = (s, k) => fromNum(num(s) + k);
 /** 0 = Sunday */
 export const weekday = s => ((num(s) + 4) % 7 + 7) % 7;
+/** At least 16 years old: the app's minimum age. An empty date passes. */
+export const oldEnough = bday => { const [y, m, d] = today().split("-"); return !bday || bday <= `${y - 16}-${m}-${d}`; };

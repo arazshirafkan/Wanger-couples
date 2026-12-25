@@ -2,6 +2,7 @@ import asyncio
 import datetime as dt
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -31,7 +32,7 @@ def test_languages():
     keys = json.loads((ROOT / "web/lang/en.json").read_text("utf-8"))
     used = set(re.findall(r"""\bt\(\s*"(\w+)\"""", web)) | set(re.findall(r'"(\w+)"', web)) | set(re.findall(r"\b(\w+):", web))
     assert not {k for k in re.findall(r'\bt\("(\w+)"[,)]', web) if k not in keys}
-    computed = {"i1s", "i2s", "i3s", "i4s", "privacyText", "termsText", "privacyMore"} | {k for k in keys if k.startswith("c_") or k.endswith(("Tip", "Body", "Help"))}
+    computed = {"i1s", "i2s", "i3s", "i4s", "privacyText", "termsText", "privacyMore"} | {k for k in keys if re.fullmatch(r"q\d+", k) or k.startswith("c_") or k.endswith(("Tip", "Body", "Help"))}
     assert not set(keys) - used - computed, "texts that nothing shows"
 
 
@@ -87,18 +88,22 @@ def test_web_and_bot_agree():
     assert set(r["l"]) <= set(texts.TEXTS["en"]["labels"])
 
 
+def on(day, rows):
+    return [{**r, "day": day} for r in rows]
+
+
 def test_bad_rows_do_not_stop_reminders():
     rows = [{"coll": "events", "data": {"title": "no date"}, "tg_id": 1, "lang": "fa", "owner": None},
             {"coll": "events", "data": {"date": "2000-01-02", "title": ""}, "tg_id": 1, "lang": "fa", "owner": "علی"},
             {"coll": "events", "data": {"date": "2000-01-02", "title": ""}, "tg_id": 2, "lang": None, "owner": "علی"},
             {"coll": "cycle", "data": {"start": "2026-01-01"}, "tg_id": 1, "lang": "de", "owner": "Sara"},
             {"coll": "cycle", "data": {"start": "2026-01-01"}, "tg_id": 3, "lang": "en", "owner": "Sara", "own": True}]
-    got = [(r["tg_id"], plain(text)) for r, _, text in bot.reminder_messages(rows, D(2026, 1, 2))]
+    got = [(r["tg_id"], plain(text)) for r, _, text in bot.reminder_messages(on("2026-01-02", rows))]
     assert [g[0] for g in got] == [1, 2]
     assert "تولد علی" in got[0][1] and "علی's birthday" in got[1][1]
-    late = [(r["tg_id"], plain(text)) for r, _, text in bot.reminder_messages(rows[3:], D(2026, 1, 27))]
+    late = [(r["tg_id"], plain(text)) for r, _, text in bot.reminder_messages(on("2026-01-27", rows[3:]))]
     assert [i for i, _ in late] == [1, 3] and late[0][1] == texts.TEXTS["de"]["near"].format(name="Sara") and late[1][1] == texts.TEXTS["en"]["near_me"]
-    assert [r["tg_id"] for r, _, _ in bot.reminder_messages(rows[3:], D(2026, 1, 24))] == [1]   # the PMS note is for the partner
+    assert [r["tg_id"] for r, _, _ in bot.reminder_messages(on("2026-01-24", rows[3:]))] == [1]   # the PMS note is for the partner
 
 
 def plain(text):
@@ -163,11 +168,14 @@ def test_push_message_can_be_read_by_the_browser():
 
 def test_whole_bot_flow(rpc, people, monkeypatch):
     from db import DB
-    from devserver import serve
+    from devserver import google_user, serve
     server = serve()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     monkeypatch.setattr(bot, "APP_URL", "https://x.test")
-    monkeypatch.setattr(bot, "now", lambda: dt.datetime(2026, 1, 1, 21, tzinfo=bot.TZ))
+    monkeypatch.setattr(bot, "QUESTION_HOUR", 0)
+    monkeypatch.setattr(bot, "REMINDER_HOUR", 0)
+    monkeypatch.setattr(bot, "ADMIN", 7)
+    assert len(texts.TEXTS["en"]["questions"]) == 30   # the database picks one of 30
     (a, a_id), (b_uid, _) = people
 
     async def go():
@@ -177,10 +185,10 @@ def test_whole_bot_flow(rpc, people, monkeypatch):
             return NS(bot=b, bot_data={"db": db}, args=list(args))
 
         def said(tg_id, text="", data=None):
-            async def nothing(*a):
+            async def nothing(*a, **k):
                 pass
             q = NS(data=data, answer=nothing, edit_message_reply_markup=nothing)
-            return NS(effective_user=NS(id=tg_id, language_code={1: "fa", 2: "en-GB"}[tg_id]), message=NS(text=text), callback_query=q)
+            return NS(effective_user=NS(id=tg_id, language_code={1: "fa", 2: "en-GB"}.get(tg_id)), message=NS(text=text), callback_query=q)
 
         async def sign_in(tg_id, uid):
             start = "g_" + rpc("app_link", uid=uid)["code"]
@@ -222,7 +230,25 @@ def test_whole_bot_flow(rpc, people, monkeypatch):
         b.sent.clear()
         await bot.answer(said(1, "x" * 4096), ctx())
         await bot.answer(said(2, "y" * 4096), ctx())
-        assert len(b.sent) == 7 and all(len(s[1]) <= 4096 for s in b.sent)
+        await bot.deliver(ctx())
+        assert [s[0] for s in b.sent] == [1, 2, 2, 1] and "xxx" in b.sent[1][1] and "yyy" in b.sent[3][1] and "xxx" not in b.sent[2][1]
+
+        rpc("app_put", uid=a, p_coll="meta", p_id="u" + a_id, p_data={"name": "Ali", "gender": "female"})
+        other = google_user(os.environ["DATABASE_URL"], "third@example.com")
+        o_id = rpc("app_load", uid=other)["me"]
+        rpc("app_put", uid=other, p_coll="meta", p_id="u" + o_id, p_data={"gender": "female"})
+        for uid, nick in ((a, "Sun"), (other, "Sea")):
+            rpc("app_circle_name", uid=uid, p_handle=nick, p_face="🌙")
+        room = rpc("app_circles", uid=a, p_lang="en")["rooms"][0]["id"]
+        post = rpc("app_post", uid=other, p_circle=room, p_text="rude")
+        rpc("app_report", uid=a, p_post=post, p_reason="abuse")
+        b.sent.clear()
+        await bot.reports(ctx())
+        assert b.sent == [(7, "🚩 abuse\nSea:\n\nrude")]
+        await bot.moderate(said(1, data=f"m_remove_{post}"), ctx())       # not the moderator
+        assert len(rpc("app_posts", uid=a, p_circle=room)) == 1
+        await bot.moderate(said(7, data=f"m_remove_{post}"), ctx())
+        assert rpc("app_posts", uid=a, p_circle=room) == []
         await db.close()
     asyncio.run(go())
     server.shutdown()

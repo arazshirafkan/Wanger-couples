@@ -51,13 +51,13 @@ def rpc(url):
     import psycopg
     from devserver import call
     with psycopg.connect(url, autocommit=True) as c:
-        c.execute("truncate docs, members, invites, link_codes, tg_pending, outbox, questions_sent, answers, app_config, departures, messages, push_subs; delete from auth.users")
+        c.execute("truncate docs, members, invites, link_codes, tg_pending, outbox, questions_sent, answers, app_config, departures, messages, push_subs, circles, circle_members, posts, hearts, reports, blocks; delete from auth.users")
 
     def run(fn, role=None, uid=None, **a):
         if fn.startswith("app_") and uid:
             a.setdefault("p_init", "")
         return call(url, role or ("service_role" if fn.startswith("bot_") else "authenticated" if uid else "anon"), fn, a, uid)
-    run("bot_setup", p_secret=SECRET, p_username="us_bot")
+    run("bot_setup", p_secret=SECRET, p_username="us_bot", p_community=True)
     return run
 
 

@@ -1,10 +1,11 @@
 import { icon } from "./art.js";
 import { CATS, EVENT_ICONS, MOODS, PICK_EMOJI } from "./data.js";
-import { today } from "./dates.js";
+import { oldEnough, today } from "./dates.js";
 import { n, t } from "./i18n.js";
-import { all, image, inviteCode, inviteLink, mine, newId, one, put, remove, store, uploadPhoto } from "./store.js";
+import { all, answer, answers, image, inviteCode, inviteLink, mine, newId, one, put, remove, store, uploadPhoto } from "./store.js";
 import { $, attempt, buzz, choice, chosen, confirmBox, copy, datePicker, esc, fmtDate, opt, pickFile, readPhoto, seg, sheet, tg, toast, toggle } from "./ui.js";
 import { strip } from "./onboarding.js";
+import { nameFor } from "./screens.js";
 import { takePhoto } from "./camera.js";
 
 const need = key => { toast(t(key)); return false; };
@@ -18,6 +19,23 @@ export async function invite() {
     if (tg()?.initData && tg().isVersionAtLeast("6.1")) tg().openTelegramLink(url);
     else if (navigator.share) await navigator.share({ text: t("inviteMsg"), url: link }).catch(e => { if (e.name !== "AbortError") return copy(link); });
     else await copy(link);
+  });
+}
+
+/** The question of the day: write an answer, or read both. */
+export function questionSheet() {
+  const q = store.question;
+  if (!q) return need("needPartner");
+  if (q.mine) return pastAnswers();
+  sheet(t("dq"), `<h1 class="ask">${esc(t("q" + q.q))}</h1><textarea id="an" maxlength="2000" dir="auto" aria-label="${t("dqPh")}" placeholder="${t("dqPh")}"></textarea><p class="mute small">${icon("lock")} ${t("dqHidden")}</p>`, s => {
+    const text = $("#an", s).value.trim();
+    return text ? attempt(() => answer(text), t("sent")) : false;
+  }, t("send"));
+}
+export function pastAnswers() {
+  attempt(async () => {
+    const list = await answers();
+    sheet(t("dqPast"), list.map(a => `<section class="card"><small>${fmtDate(a.day)}</small><b>${esc(t("q" + a.q))}</b><p class="pre qa" dir="auto"><small>${t("you")}</small>${esc(a.mine)}</p><p class="pre qa" dir="auto"><small>${esc(nameFor(store.partner?.id))}</small>${esc(a.theirs)}</p></section>`).join("") || `<p class="mute mid">${t("dqHidden")}</p>`, null, "", true);
   });
 }
 
@@ -140,7 +158,7 @@ export function profileSheet() {
   const s = sheet(t("profile"), `<button class="photo mini" id="ph" aria-label="${t("changePhoto")}"><span id="pv"></span><em>${icon("camera")}</em></button>${field(t("yourName"), `<input id="nm" maxlength="40" dir="auto" value="${esc(m.name)}">`)}${field(t("nick"), `<input id="nk" maxlength="40" dir="auto" value="${esc(m.nick)}">`)}<div class="lbl">${t("gender")}</div><div class="three" id="gd">${["male", "female", "otherG"].map(g => opt(g, t(g), m.gender === g, "tile")).join("")}</div>${store.email ? `<label class="fld">${t("email")}<span class="inp">${icon("lock")}<input readonly dir="ltr" value="${esc(store.email)}"></span></label>` : ""}<div class="lbl">${t("birthday")}</div><div id="dp"></div>`, async s => {
     const name = $("#nm", s).value.trim(), bday = dp.value;
     if (!name) return need("needName");
-    if (bday > today()) return need("sinceFuture");
+    if (!oldEnough(bday)) return need("tooYoung");
     return attempt(async () => {
       await put("meta", "u" + store.me, { ...strip(m), name, nick: $("#nk", s).value.trim(), gender: chosen($("#gd", s)), bday, photo });
       if (bday && bday !== m.bday) await put("events", "bday_" + store.me, { title: "", date: bday, icon: "🎂", repeat: "year", cal: dp.cal });

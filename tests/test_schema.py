@@ -18,6 +18,13 @@ def put(rpc, uid, coll, id, **data):
     return rpc("app_put", uid=uid, p_coll=coll, p_id=str(id), p_data=data)
 
 
+def reminders(rpc, url):
+    """A new day for everyone."""
+    with psycopg.connect(url, autocommit=True) as c:
+        c.execute("update members set reminded = null")
+    return rpc("bot_reminders", p_hour=0)
+
+
 def docs(rpc, uid, since=0):
     return {(d["coll"], d["id"]): d for d in rpc("app_load", uid=uid, p_since=since)["docs"]}
 
@@ -42,7 +49,7 @@ def test_telegram_identity_is_verified(rpc, pair):
 
 
 def test_public_roles_reach_nothing_else(rpc, url, people):
-    tables = "docs members invites link_codes tg_pending outbox answers questions_sent app_config departures messages push_subs".split()
+    tables = "docs members invites link_codes tg_pending outbox answers questions_sent app_config departures messages push_subs circles circle_members posts hearts reports blocks".split()
     with psycopg.connect(url) as c:
         assert {r[0] for r in c.execute("select tablename from pg_tables where schemaname = 'public'")} == set(tables)
     for role in ("anon", "authenticated"):
@@ -118,7 +125,7 @@ def test_write_rules(rpc, pair):
     put(rpc, b, "events", "e", title="edited by partner")
 
 
-def test_private_cycle_never_leaves_the_server(rpc, pair):
+def test_private_cycle_never_leaves_the_server(rpc, url, pair):
     (a, _), (b, b_id) = pair
     k = ("cycle", b_id)
     put(rpc, b, *k, start="2026-01-01", len=28, share=True)
@@ -128,17 +135,17 @@ def test_private_cycle_never_leaves_the_server(rpc, pair):
     assert k not in docs(rpc, a) and k in docs(rpc, b)
     d = docs(rpc, a, t)[k]
     assert d["del"] and d["data"] == {}
-    assert [(r["tg_id"], r["own"]) for r in rpc("bot_reminders", p_day="2026-01-01") if r["coll"] == "cycle"] == [(2, True)]
+    assert [(r["tg_id"], r["own"]) for r in reminders(rpc, url) if r["coll"] == "cycle"] == [(2, True)]
 
 
-def test_surprise_events(rpc, pair):
+def test_surprise_events(rpc, url, pair):
     (a, _), (b, _) = pair
     t = rpc("app_load", uid=b)["now"]
     put(rpc, a, "events", "s", title="Party", date="2026-01-01", surprise=True)
     assert ("events", "s") in docs(rpc, a) and ("events", "s") not in docs(rpc, b)
     assert docs(rpc, b, t)["events", "s"]["data"] == {} and rpc("bot_outbox") == []
     fails("forbidden", put, rpc, b, "events", "s", title="found it")
-    assert [r["tg_id"] for r in rpc("bot_reminders", p_day="2026-01-01")] == [1]
+    assert [r["tg_id"] for r in reminders(rpc, url)] == [1]
     put(rpc, a, "events", "s", title="Party", date="2026-01-01")         # revealed
     assert ("events", "s") in docs(rpc, b) and [r["kind"] for r in rpc("bot_outbox")] == ["events"]
 
@@ -206,21 +213,199 @@ def test_outbox_and_notification_choices(rpc, people):
     fails("bad_data", rpc, "app_notify", uid=b, p_notify={"x": "y" * 600})
 
 
-def test_daily_question(rpc, pair):
-    assert rpc("bot_answer", p_tg=1, p_text="a", p_since="2026-01-01")["status"] == "none"
-    assert len(rpc("bot_question", p_day="2026-01-01", p_q=3)) == 2
-    assert rpc("bot_question", p_day="2026-01-01", p_q=3) == []
-    assert rpc("bot_answer", p_tg=1, p_text="a", p_since="2026-01-01")["status"] == "saved"
-    assert rpc("bot_answer", p_tg=1, p_text="a", p_since="2026-01-01")["status"] == "dup"
-    r = rpc("bot_answer", p_tg=2, p_text="b", p_since="2026-01-01")
-    assert r["status"] == "both" and {a["text"] for a in r["answers"]} == {"a", "b"}
+def test_daily_question(rpc, url, pair):
+    (a, _), (b, _) = pair
+    q = rpc("app_load", uid=a)["question"]
+    assert 0 <= q["q"] < 30 and q["mine"] is None and q["ready"] is False and rpc("app_load", uid=b)["question"] == q
+    assert [m["tg_id"] for m in rpc("bot_question", p_hour=0)] == [1, 2] and rpc("bot_question", p_hour=0) == []
+    fails("bad_data", rpc, "app_answer", uid=a, p_text="  ")
+    assert rpc("app_answer", uid=a, p_text="mine")["status"] == "saved" and rpc("bot_answer", p_tg=1, p_text="again")["status"] == "dup"
+    hers = rpc("app_load", uid=b)["question"]
+    assert hers["ready"] and hers["theirs"] is None and "mine" not in str(rpc("bot_outbox"))    # sealed until she answers too
+    r = rpc("bot_answer", p_tg=2, p_text="hers")
+    assert (r["status"], r["text"]) == ("both", "mine")
+    assert rpc("app_load", uid=a)["question"]["theirs"] == "hers"
+    assert [(o["kind"], o["tg_id"]) for o in rpc("bot_outbox") if o["kind"] in ("answered", "both")] == [("answered", 2), ("both", 1)]
+    assert [(x["mine"], x["theirs"]) for x in rpc("app_answers", uid=b)] == [("hers", "mine")]
 
 
-def test_reminders_are_handed_out_once(rpc, pair):
-    put(rpc, pair[0][0], "events", "e", title="t", date="2026-01-01")
-    assert len(rpc("bot_reminders", p_day="2026-01-01")) == 2
-    assert rpc("bot_reminders", p_day="2026-01-01") is None
-    assert len(rpc("bot_reminders", p_day="2026-01-02")) == 2
+def test_question_is_announced_even_if_nobody_opened_the_app(rpc, pair):
+    # nobody has opened the app today: the question does not exist yet
+    assert [m["tg_id"] for m in rpc("bot_question", p_hour=0)] == [1, 2]
+
+
+def test_who_is_left_out_of_the_question(rpc, pair):
+    rpc("app_answer", uid=pair[0][0], p_text="early")
+    rpc("app_notify", uid=pair[1][0], p_notify={"question": False})
+    assert rpc("bot_question", p_hour=0) == []
+
+
+def test_reminders_are_handed_out_once_at_the_local_hour(rpc, url, pair):
+    put(rpc, pair[0][0], "events", "e", title="Trip", date="2026-01-02", icon="❤️", repeat="year")
+    zones = {"Pacific/Kiritimati": None, "Etc/GMT+12": None}
+    for (uid, _), tz in zip(pair, zones):
+        rpc("app_tz", uid=uid, p_tz=tz)
+    rpc("app_tz", uid=pair[0][0], p_tz="Mars/Base")                         # unknown: ignored
+    assert rpc("app_load", uid=pair[0][0])["tz"] == "Pacific/Kiritimati"
+    rows = rpc("bot_reminders", p_hour=0)
+    assert len(rows) == 2 and len({r["day"] for r in rows}) == 2            # 26 hours apart: never the same date
+    assert rpc("bot_reminders", p_hour=0) is None
+    assert rpc("bot_reminders", p_hour=24) is None
+
+
+def test_age_and_limits(rpc, url, pair):
+    a, a_id = pair[0]
+    fails("too_young", put, rpc, a, "meta", "u" + a_id, name="x", bday="2020-01-01")
+    put(rpc, a, "meta", "u" + a_id, name="x", bday="1990-01-01")
+    for i in range(80):
+        put(rpc, a, "act", f"c{i}", name="x", emoji="x")
+    fails("too_many", put, rpc, a, "act", "more", name="x", emoji="x")
+    put(rpc, a, "act", "c1", name="changed", emoji="x")                      # an edit is not a new row
+
+
+def test_export(rpc, pair):
+    (a, a_id), (b, b_id) = pair
+    put(rpc, a, "note", a_id, text="from me")
+    put(rpc, b, "note", b_id, text="from her")
+    rpc("app_send", uid=a, p_key="k", p_kind="text", p_text="hello")
+    text = str(rpc("app_export", uid=a))
+    assert "from me" in text and "hello" in text and "ali@example.com" in text and "from her" not in text and "sara@" not in text
+
+
+@pytest.fixture
+def women(rpc, url):
+    """Four accounts with made-up names in the circles."""
+    out = []
+    for name in ("w1", "w2", "w3", "w4"):
+        uid = google_user(url, name + "@example.com")
+        me = rpc("app_load", uid=uid)["me"]
+        put(rpc, uid, "meta", "u" + me, name="Real " + name, gender="female")
+        rpc("app_circle_name", uid=uid, p_handle="Nick " + name, p_face="🌙")
+        out.append((uid, me))
+    return out
+
+
+def room(rpc, uid, topic="pain", lang="en"):
+    return next(r["id"] for r in rpc("app_circles", uid=uid, p_lang=lang)["rooms"] if r["topic"] == topic)
+
+
+def seen(rpc, uid, c, parent=None):
+    return [p["text"] for p in rpc("app_posts", uid=uid, p_circle=c, p_parent=parent)]
+
+
+def test_who_may_enter_the_circles(rpc, url, pair):
+    (a, a_id), (b, b_id) = pair
+    put(rpc, a, "meta", "u" + a_id, name="Ali", gender="male")
+    fails("circle_closed", rpc, "app_circles", uid=a, p_lang="en")
+    put(rpc, b, "cycle", b_id, start="2026-01-01")                           # tracks a cycle, gender not given
+    assert rpc("app_circles", uid=b, p_lang="en") == {"me": None}
+    fails("circle_name", rpc, "app_posts", uid=b, p_circle=1)
+    for bad in ("x", "@sara", "a.com", "   ", "12", "x" * 21):
+        fails("bad_name", rpc, "app_circle_name", uid=b, p_handle=bad, p_face="🌙")
+    rpc("bot_setup", p_secret="00", p_username="us_bot")                     # nobody moderates
+    fails("circle_closed", rpc, "app_circles", uid=b, p_lang="en")
+    assert rpc("app_load", uid=b)["circle"] is False
+
+
+def test_circle_posts(rpc, women):
+    (a, a_id), (b, _), (c, _), _ = women
+    fails("taken", rpc, "app_circle_name", uid=a, p_handle="nick W2", p_face="🌙")
+    r = room(rpc, a)
+    assert r == room(rpc, b) != room(rpc, a, lang="fa")
+    p = rpc("app_post", uid=a, p_circle=r, p_text="Heat helps")
+    rpc("app_post", uid=b, p_circle=r, p_text="Same", p_parent=p)
+    got = rpc("app_posts", uid=c, p_circle=r)
+    assert (got[0]["handle"], got[0]["replies"], got[0]["mine"]) == ("Nick w1", 1, False)
+    assert "Real" not in str(got) and a_id not in str({k: v for k, v in got[0].items() if k != "ts"})
+    assert rpc("app_heart", uid=b, p_post=p) is True and rpc("app_posts", uid=c, p_circle=r)[0]["hearts"] == 1
+    assert rpc("app_heart", uid=b, p_post=p) is False
+    for bad in ("see www.x.com", "t.me/abc", "write @someone", "call 0912 345 6789", "زنگ بزن ۰۹۱۲۳۴۵۶۷۸۹", "shop.ir"):
+        fails("no_contact", rpc, "app_post", uid=a, p_circle=r, p_text=bad)
+    rpc("app_post", uid=a, p_circle=r, p_text="My cycle was 28, 31 and 35 days. On 2026-01-05 it came.")
+    fails("gone", rpc, "app_post", uid=a, p_circle=r, p_text="x", p_parent=99999)
+    rpc("app_post_delete", uid=b, p_post=p)
+    assert "Heat helps" in seen(rpc, a, r)                                   # only her own
+    rpc("app_post_delete", uid=a, p_post=p)
+    assert seen(rpc, a, r, None) == ["My cycle was 28, 31 and 35 days. On 2026-01-05 it came."]
+    for i in range(8):                                                       # she already wrote one that is still there
+        rpc("app_post", uid=a, p_circle=r, p_text=f"n{i}")
+    rpc("app_post", uid=a, p_circle=r, p_text="tenth")
+    fails("too_many", rpc, "app_post", uid=a, p_circle=r, p_text="too much")
+
+
+def test_partner_and_blocked_people_see_nothing(rpc, pair, women):
+    (a, a_id), (b, b_id) = pair
+    for uid, me, nick in ((a, a_id, "Sun"), (b, b_id, "Sea")):
+        put(rpc, uid, "meta", "u" + me, name="x", gender="female")
+        rpc("app_circle_name", uid=uid, p_handle=nick, p_face="🌙")
+    r = room(rpc, a)
+    p = rpc("app_post", uid=a, p_circle=r, p_text="about my relationship")
+    assert seen(rpc, b, r) == [] and seen(rpc, women[0][0], r) == ["about my relationship"]
+    for fn in ("app_heart", "app_block"):
+        fails("gone", rpc, fn, uid=b, p_post=p)
+    fails("gone", rpc, "app_posts", uid=b, p_circle=r, p_parent=p)
+    rpc("app_post", uid=women[0][0], p_circle=r, p_text="reply", p_parent=p)
+    note = [o for o in rpc("bot_outbox") if o["kind"] == "reply"]
+    assert [(o["tg_id"], o["data"]) for o in note] == [(1, {})]              # the notice gives nothing away
+    rpc("app_block", uid=women[1][0], p_post=p)
+    assert seen(rpc, women[1][0], r) == [] and rpc("app_circles", uid=women[1][0], p_lang="en")["me"]["blocked"] == 1
+    rpc("app_unblock", uid=women[1][0])
+    assert seen(rpc, women[1][0], r) == ["about my relationship"]
+
+
+def test_small_circles(rpc, url, women):
+    (a, _), (b, _), (c, _), _ = women
+    own = rpc("app_circle_new", uid=a, p_name="Friends", p_about="us")
+    code = rpc("app_circles", uid=a, p_lang="en")["own"][0]["code"]
+    fails("gone", rpc, "app_posts", uid=b, p_circle=own)
+    fails("gone", rpc, "app_post", uid=b, p_circle=own, p_text="x")
+    assert rpc("app_circle_join", uid=b, p_code="NOPE") is None and rpc("app_circle_join", uid=b, p_code=code.lower()) == own
+    p = rpc("app_post", uid=b, p_circle=own, p_text="hi")
+    fails("gone", rpc, "app_heart", uid=c, p_post=p)
+    fails("forbidden", rpc, "app_block", uid=b, p_post=rpc("app_post", uid=a, p_circle=own, p_text="mine"), p_kick=True)
+    rpc("app_block", uid=a, p_post=p, p_kick=True)
+    fails("gone", rpc, "app_posts", uid=b, p_circle=own)
+    assert rpc("app_circle_join", uid=b, p_code=code) is None                # the old code is dead
+    with psycopg.connect(url, autocommit=True) as db:
+        db.execute("insert into circle_members select %s, g from generate_series(5000, 5048) g", [own])
+    new = rpc("app_circles", uid=a, p_lang="en")["own"][0]["code"]
+    fails("circle_full", rpc, "app_circle_join", uid=c, p_code=new)
+    rpc("app_circle_leave", uid=a, p_circle=own)
+    assert rpc("app_circles", uid=a, p_lang="en")["own"] == []
+
+
+def test_moderation(rpc, women):
+    (a, _), *others = women
+    r = room(rpc, a)
+    p, q = (rpc("app_post", uid=a, p_circle=r, p_text=x) for x in ("bad", "fine"))
+    fails("bad_data", rpc, "app_report", uid=a, p_post=p, p_reason="spam")
+    for uid, _ in others[:2]:
+        rpc("app_report", uid=uid, p_post=p, p_reason="abuse")
+        rpc("app_report", uid=uid, p_post=p, p_reason="abuse")                # counts once
+    assert "bad" in seen(rpc, others[2][0], r)
+    rpc("app_report", uid=others[2][0], p_post=p, p_reason="spam")
+    assert seen(rpc, others[2][0], r) == ["fine"] and seen(rpc, a, r) == ["fine", "bad"]
+    reports = rpc("bot_reports")
+    assert [(x["post"], x["handle"], x["hidden"]) for x in reports] == [(p, "Nick w1", True)] and rpc("bot_reports") == []
+    assert rpc("bot_moderate", p_post=p, p_action="keep") and "bad" in seen(rpc, others[2][0], r)
+    fails("permission denied", rpc, "bot_moderate", role="authenticated", p_post=p, p_action="ban")
+    assert rpc("bot_moderate", p_post=q, p_action="ban") and seen(rpc, others[0][0], r) == []
+    fails("circle_banned", rpc, "app_circles", uid=a, p_lang="en")
+    assert rpc("app_load", uid=a)["circle"] is False and rpc("bot_moderate", p_post=q, p_action="remove") is False
+
+
+def test_erase_leaves_nothing_in_the_circles(rpc, url, women):
+    (a, a_id), (b, _), *_ = women
+    r = room(rpc, a)
+    own = rpc("app_circle_new", uid=a, p_name="Mine")
+    p = rpc("app_post", uid=a, p_circle=r, p_text="x")
+    rpc("app_heart", uid=a, p_post=rpc("app_post", uid=b, p_circle=r, p_text="y"))
+    rpc("app_post", uid=b, p_circle=r, p_text="reply", p_parent=p)
+    rpc("app_erase", uid=a)
+    with psycopg.connect(url) as db:
+        for sql in ("select 1 from circles where owner = %s", "select 1 from posts where author = %s", "select 1 from hearts where member = %s", "select 1 from circle_members where member = %s"):
+            assert db.execute(sql, [a_id]).fetchone() is None
+    assert seen(rpc, b, r) == ["y"] and own
 
 
 def test_erase_removes_own_data_only(rpc, url, pair):
@@ -307,9 +492,9 @@ def test_web_notifications(rpc, url, people):
     assert not any(r["subs"] for r in rpc("bot_outbox", p_via="push"))
     rpc("app_push_off", uid=b, p_endpoint=SUB["endpoint"])              # not hers any more
     put(rpc, a, "events", "e", title="t", date="2026-01-01")
-    assert [bool(r["subs"]) for r in rpc("bot_reminders", p_day="2026-01-01") if r["tg_id"] is None] == [True]
+    assert [bool(r["subs"]) for r in reminders(rpc, url) if r["tg_id"] is None] == [True]
     rpc("bot_push_gone", p_endpoint=SUB["endpoint"])
-    assert len(rpc("bot_reminders", p_day="2026-01-02")) == 1
+    assert len(reminders(rpc, url)) == 1
 
 
 def test_partner_hears_when_a_period_starts(rpc, url, pair):

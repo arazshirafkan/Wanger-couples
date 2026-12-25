@@ -2,8 +2,8 @@ import { art } from "./art.js";
 import { finishSignIn, signedIn } from "./auth.js";
 import { daysBetween, today } from "./dates.js";
 import { firstLang, get, prefs, set, setLang, t } from "./i18n.js";
-import { join, load, one, put, start, startDemo, store } from "./store.js";
-import { browserPage, loginView } from "./login.js";
+import { join, load, one, put, saveZone, start, startDemo, store } from "./store.js";
+import { browserPage, languagePage, loginView } from "./login.js";
 import { onboard } from "./onboarding.js";
 import { missOverlay, openPage, render, wire } from "./screens.js";
 import { chatOpen } from "./chat.js";
@@ -54,13 +54,15 @@ async function useInvite() {
 
 async function boot(tgUser) {
   try { await load(); if (!tgUser) await useInvite(); } catch (e) {
-    if (e.message === "google_required") { await loginView(tgUser); return boot(tgUser); }
+    if (e.message === "google_required") { if (tgUser && !prefs.chosen) await languagePage(); await loginView(tgUser); return boot(tgUser); }
     return message(errorText(e), DEAD.includes(e.message) ? null : () => boot(tgUser));
   }
   if (!prefs.chosen && store.serverLang) { await setLang(store.serverLang).catch(() => {}); applyPrefs(); }
   if (!one("meta", "u" + store.me)?.done) await onboard(tgUser?.first_name || store.name);
   live = true;
   render(); scrollTo(0, 0); missOverlay();
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (zone && zone !== store.tz && !store.demo) saveZone(zone).catch(() => {});  // reminders arrive at the local hour
   bumpStreak(); badge(); keepPush(openPage);
   const go = sessionStorage.getItem("go");
   if (go) { sessionStorage.removeItem("go"); openPage(go); }
@@ -84,7 +86,7 @@ async function boot(tgUser) {
   const changed = () => { if (live) { render(); missOverlay(); } };
 
   if (init) { start(init, changed); wire(); return boot(tgUser || {}); }
-  if (q.has("demo")) { startDemo(changed); wire(); await loginView(); return boot(); }
+  if (q.has("demo")) { await startDemo(changed); wire(); if (!q.has("lang")) await languagePage(); await loginView(); return boot(); }
 
   // In a browser: the installable web app, or the page that Telegram opened for Google sign-in.
   if (q.has("join")) set("join", q.get("join").slice(0, 64));
@@ -92,9 +94,10 @@ async function boot(tgUser) {
   if (q.has("go")) sessionStorage.setItem("go", q.get("go"));
   const back = await finishSignIn(q);
   if (location.search) history.replaceState(null, "", location.pathname);
+  navigator.serviceWorker?.register("sw.js").catch(() => {});  // opens without a connection and can be installed
   start("", changed); wire();
   if (back === false) toast(t("googleFail"));
   if (sessionStorage.getItem("tg")) return browserPage();
-  if (!signedIn()) await loginView();
+  if (!signedIn()) { if (!prefs.chosen) await languagePage(); await loginView(); }
   boot();
 })();

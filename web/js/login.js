@@ -15,6 +15,22 @@ const langButton = () => `<button class="pill lang" id="lg" aria-label="${t("lan
 const legal = () => `<p class="mute small legallinks">${["privacy", "terms"].map(k => `<a href="${k}.html#${prefs.lang}" target="_blank" rel="noopener">${t(k)}</a>`).join(" · ")}</p>`;
 const google = label => `<button class="btn google" id="go">${GOOGLE} ${label}</button>`;
 
+/** The very first page: the language. The device's own is marked already. Resolves once it is chosen. */
+export function languagePage() {
+  return new Promise(resolve => {
+    const draw = () => {
+      $("#app").innerHTML = `<div class="ob langs"><header>${art.logo()}<h1>${t("pickLang")}</h1><p class="mute">${t("pickLangS")}</p></header><div class="list two3" id="ll">${LANGS.map(([c, name]) => opt(c, `<span lang="${c}" dir="auto">${name}</span>${icon("check")}`, c === prefs.lang, "tile")).join("")}</div><footer><button class="btn" id="nx">${t("cont")}</button></footer></div>`;
+      choice($("#ll"), async v => {
+        const y = scrollY;
+        if (!await attempt(() => setLang(v))) return draw();
+        applyPrefs(); draw(); scrollTo(0, y); $(`[data-v="${v}"]`).focus({ preventScroll: true });
+      });
+      $("#nx").onclick = async () => { if (await attempt(() => setLang(prefs.lang, true))) resolve(); };
+    };
+    draw();
+  });
+}
+
 /** Resolves when this person has an account. Google refuses to sign people in inside Telegram, so there it opens the browser. */
 export function loginView(tgUser) {
   return new Promise(resolve => {

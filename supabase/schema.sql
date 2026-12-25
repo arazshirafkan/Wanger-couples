@@ -24,7 +24,13 @@ create table if not exists public.members(
 alter table public.members
   add column if not exists seen_at timestamptz,                    -- last time the app was open
   add column if not exists chat_at timestamptz,                    -- last time the chat was open
-  add column if not exists read_to bigint not null default 0;      -- newest message of the partner that was read
+  add column if not exists read_to bigint not null default 0,      -- newest message of the partner that was read
+  add column if not exists tz text,                                -- IANA time zone of the device that was used last
+  add column if not exists reminded date,                          -- local day whose reminders were handed out
+  add column if not exists handle text,                            -- made-up name in the circles; set once the rules were accepted
+  add column if not exists face text,
+  add column if not exists banned boolean not null default false;  -- from the circles
+create unique index if not exists members_handle on public.members(lower(handle));
 create index if not exists members_couple on public.members(couple);
 
 create table if not exists public.docs(
@@ -55,6 +61,7 @@ create table if not exists public.messages(
   deleted boolean not null default false,
   created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
   unique(author, key));
+create index if not exists messages_author on public.messages(author, created_at);
 create index if not exists messages_page on public.messages(couple, id);
 create index if not exists messages_changes on public.messages(couple, updated_at);
 -- Browsers that asked for notifications.
@@ -62,14 +69,41 @@ create table if not exists public.push_subs(
   endpoint text primary key, member bigint not null, p256dh text not null, auth text not null, created_at timestamptz not null default now());
 create index if not exists push_subs_member on public.push_subs(member);
 create table if not exists public.questions_sent(couple text, day date, q int, primary key(couple, day));
+alter table public.questions_sent add column if not exists asked boolean not null default false;  -- the bot has announced it
 create table if not exists public.answers(couple text, day date, member bigint, text text, primary key(couple, day, member));
 create table if not exists public.app_config(key text primary key, value text not null);
 create table if not exists public.departures(at timestamptz not null default now(), reason text);  -- no personal data
+-- The women's circles. Topic rooms exist once per language; small circles have an owner and a code.
+create table if not exists public.circles(
+  id bigint generated always as identity primary key,
+  topic text, lang text, name text, about text, owner bigint, code text unique, created_at timestamptz not null default now(),
+  unique(topic, lang));
+create table if not exists public.circle_members(
+  circle bigint not null references public.circles on delete cascade, member bigint not null, primary key(circle, member));
+create index if not exists circle_members_member on public.circle_members(member);
+create table if not exists public.posts(
+  id bigint generated always as identity primary key,
+  circle bigint not null references public.circles on delete cascade,
+  parent bigint references public.posts on delete cascade,             -- a reply belongs to a post
+  author bigint not null, text text not null,
+  hidden boolean not null default false,                               -- reported by several people, waits for a moderator
+  reviewed boolean not null default false,                             -- a moderator decided to keep it
+  created_at timestamptz not null default now());
+create index if not exists posts_page on public.posts(circle, id) where parent is null;
+create index if not exists posts_replies on public.posts(parent, id);
+create index if not exists posts_author on public.posts(author, created_at);
+create table if not exists public.hearts(
+  post bigint not null references public.posts on delete cascade, member bigint not null, primary key(post, member));
+create table if not exists public.reports(
+  post bigint not null references public.posts on delete cascade, member bigint not null, reason text not null,
+  told boolean not null default false, created_at timestamptz not null default now(), primary key(post, member));
+create table if not exists public.blocks(member bigint not null, other bigint not null, primary key(member, other));
 
 do $$
 declare t text;
 begin
-  foreach t in array array['members','docs','invites','link_codes','tg_pending','outbox','questions_sent','answers','app_config','departures','messages','push_subs'] loop
+  foreach t in array array['members','docs','invites','link_codes','tg_pending','outbox','questions_sent','answers','app_config','departures','messages','push_subs',
+    'circles','circle_members','posts','hearts','reports','blocks'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
   end loop;
@@ -179,17 +213,61 @@ language sql set search_path = '' as $$
     select p_to.id, p_from, p_kind, p_data, v from unnest(array['tg', 'push']) v
     where case v when 'tg' then p_to.tg_id is not null else exists (select 1 from public.push_subs where member = p_to.id) end $$;
 
+-- 12 characters that are easy to read out and type: 60 bits
+create or replace function private.code() returns text
+language sql volatile set search_path = '' as $$
+  select string_agg(substr('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', pg_catalog.get_byte(b, i) % 32 + 1, 1), '')
+  from (select extensions.gen_random_bytes(12) b) r, generate_series(0, 11) i $$;
+
+-- The date and hour where this person is.
+create or replace function private.local(p_tz text) returns timestamp
+language sql stable set search_path = '' as $$ select now() at time zone coalesce(p_tz, 'UTC') $$;
+
+create or replace function private.too_many(p_yes boolean) returns void
+language plpgsql set search_path = '' as $$
+begin if p_yes then raise exception 'too_many' using errcode = 'PT429'; end if; end $$;
+
+-- Today's question of a couple. Both see the same one, on the day of whoever joined first.
+create or replace function private.question(p_couple text) returns public.questions_sent
+language plpgsql set search_path = '' as $$
+declare d date; r public.questions_sent;
+begin
+  select private.local(tz)::date into d from public.members where couple = p_couple order by id limit 1;
+  select * into r from public.questions_sent where couple = p_couple and day = d;
+  if not found then
+    insert into public.questions_sent(couple, day, q) values (p_couple, d, (d - date '2000-01-01') % 30) on conflict do nothing;
+    select * into r from public.questions_sent where couple = p_couple and day = d;
+  end if;
+  return r;
+end $$;
+
+-- status: none | dup | saved | both
+create or replace function private.give_answer(m public.members, p_text text) returns jsonb
+language plpgsql set search_path = '' as $$
+declare p public.members := private.partner(m); q public.questions_sent; o text;
+begin
+  if p.id is null then return '{"status":"none"}'; end if;
+  perform private.lock_couple(m.couple);
+  q := private.question(m.couple);
+  insert into public.answers(couple, day, member, text) values (m.couple, q.day, m.id, left(trim(p_text), 2000)) on conflict do nothing;
+  if not found then return '{"status":"dup"}'; end if;
+  select text into o from public.answers where couple = m.couple and day = q.day and member = p.id;
+  if private.wants(p.notify, 'question') then
+    perform private.tell(p, m.id, case when o is null then 'answered' else 'both' end, jsonb_build_object('text', case when o is not null then left(trim(p_text), 2000) end));
+  end if;
+  return jsonb_build_object('status', case when o is null then 'saved' else 'both' end, 'name', private.dname(p.id), 'text', o);
+end $$;
+
 create or replace function private.new_invite(m public.members) returns text
 language plpgsql set search_path = '' as $$
-declare c text; b bytea;
+declare c text;
 begin
   perform private.lock_couple(m.couple);
   if (private.partner(m)).id is not null then raise exception 'already_paired' using errcode = 'PT409'; end if;
   delete from public.invites where expires_at < now();
   select code into c from public.invites where couple = m.couple and expires_at > now() + interval '1 day' limit 1;
-  if c is null then  -- 12 characters that are easy to read out and type: 60 bits
-    b := extensions.gen_random_bytes(12);
-    select string_agg(substr('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', pg_catalog.get_byte(b, i) % 32 + 1, 1), '') into c from generate_series(0, 11) i;
+  if c is null then
+    c := private.code();
     insert into public.invites(code, couple) values (c, m.couple);
   end if;
   return c;
@@ -243,7 +321,7 @@ end $$;
 create or replace function public.app_load(p_init text, p_since float8 default 0, p_lang text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare m public.members := private.me(p_init); t float8 := extract(epoch from clock_timestamp()) * 1000;
-        p public.members := private.partner(m); r jsonb;
+        p public.members := private.partner(m); r jsonb; q public.questions_sent; mine text; other text;
 begin
   if p_lang ~ '^[a-z]{2}$' and p_lang is distinct from m.lang then
     update public.members set lang = p_lang where id = m.id;
@@ -259,7 +337,15 @@ begin
     where d.couple = m.couple and d.coll <> 'photo' and (d.coll <> 'log' or d.author = m.id)
       and case when coalesce(p_since, 0) = 0 then not d.deleted and not h.hidden
                else d.updated_at > to_timestamp((p_since - 5000) / 1000) end;
-  return jsonb_build_object('me', m.id::text, 'lang', m.lang, 'name', m.name, 'email', m.email, 'telegram', m.tg_id is not null,
+  if p.id is not null then
+    q := private.question(m.couple);
+    select text into mine from public.answers where couple = m.couple and day = q.day and member = m.id;
+    select text into other from public.answers where couple = m.couple and day = q.day and member = p.id;
+  end if;
+  return jsonb_build_object('me', m.id::text, 'lang', m.lang, 'tz', m.tz,
+    'circle', not m.banned and exists (select 1 from public.app_config where key = 'community' and value = 'on'),
+    'question', case when p.id is not null then jsonb_build_object('day', q.day, 'q', q.q, 'mine', mine,
+      'ready', other is not null, 'theirs', case when mine is not null then other end) end, 'name', m.name, 'email', m.email, 'telegram', m.tg_id is not null,
     'notify', m.notify, 'couple', m.couple, 'now', t, 'docs', r,
     'partner', case when p.id is not null then jsonb_build_object('id', p.id::text, 'name', private.dname(p.id)) end,
     'seen', extract(epoch from p.seen_at) * 1000,
@@ -278,7 +364,15 @@ begin
   if octet_length(p_data::text) > (case when p_coll in ('snap', 'photo') then 600000 when p_coll in ('meta', 'diary') then 80000 else 20000 end) then
     raise exception 'too_large' using errcode = 'PT413';
   end if;
+  if p_coll = 'meta' and p_id <> 'couple' and p_data->>'bday' > to_char(now() - interval '16 years', 'YYYY-MM-DD') then
+    raise exception 'too_young' using errcode = 'PT403';
+  end if;
   select * into old from public.docs where couple = m.couple and coll = p_coll and id = p_id and not deleted;
+  if old.id is null and p_coll in ('events', 'diary', 'photo', 'mood', 'act', 'snap') then  -- nobody can fill the database
+    perform private.too_many((select count(*) >= case p_coll when 'photo' then 600 when 'snap' then 1000 when 'diary' then 2000 when 'events' then 500 else 100 end
+        or count(*) filter (where updated_at > now() - interval '1 day') >= 80
+      from public.docs where couple = m.couple and coll = p_coll and (not deleted or (p_coll = 'snap' and updated_at > now() - interval '1 day'))));
+  end if;
   fresh := old.id is null or old.data->>'surprise' is not distinct from 'true';  -- a revealed surprise is news to the partner
   if p_coll = 'status' then  -- the last five moods, oldest first
     p_data := p_data || jsonb_build_object('hist', (
@@ -400,6 +494,8 @@ begin
     raise exception 'bad_data' using errcode = 'PT400';
   end if;
   if octet_length(p_media) > 900000 or octet_length(p_thumb) > 30000 then raise exception 'too_large' using errcode = 'PT413'; end if;
+  perform private.too_many((select count(*) >= 3000 or count(*) filter (where kind <> 'text') >= 150
+    from public.messages where author = m.id and created_at > now() - interval '1 day'));
   insert into public.messages(couple, author, key, kind, text, thumb, media, secs)
     values (m.couple, m.id, p_key, p_kind, coalesce(p_text, ''), p_thumb, p_media, p_secs)
     on conflict (author, key) do nothing returning * into x;
@@ -481,6 +577,12 @@ begin
   perform private.lock_couple(m.couple);
   delete from public.members where id = m.id;
   delete from public.answers where member = m.id;
+  delete from public.circles where owner = m.id;
+  delete from public.posts where author = m.id;
+  delete from public.circle_members where member = m.id;
+  delete from public.hearts where member = m.id;
+  delete from public.reports where member = m.id;
+  delete from public.blocks where member = m.id or other = m.id;
   delete from public.outbox where to_id = m.id or from_id = m.id;
   delete from public.link_codes where member = m.id;
   delete from public.push_subs where member = m.id;
@@ -500,10 +602,247 @@ begin
   delete from auth.users where id = m.auth_id;
 end $$;
 
+create or replace function public.app_tz(p_init text, p_tz text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := private.me(p_init);
+begin
+  if exists (select 1 from pg_catalog.pg_timezone_names where name = p_tz) then update public.members set tz = p_tz where id = m.id; end if;
+end $$;
+
+create or replace function public.app_answer(p_init text, p_text text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := private.me(p_init);
+begin
+  if length(trim(p_text)) between 1 and 2000 is not true then raise exception 'bad_data' using errcode = 'PT400'; end if;
+  return private.give_answer(m, p_text);
+end $$;
+
+-- Earlier questions that both have answered, newest first.
+create or replace function public.app_answers(p_init text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := private.me(p_init); p public.members := private.partner(m);
+begin
+  return (select coalesce(jsonb_agg(jsonb_build_object('day', x.day, 'q', x.q, 'mine', x.mine, 'theirs', x.theirs) order by x.day desc), '[]') from (
+    select s.day, s.q, a.text mine, b.text theirs from public.questions_sent s
+      join public.answers a on a.couple = s.couple and a.day = s.day and a.member = m.id
+      join public.answers b on b.couple = s.couple and b.day = s.day and b.member = p.id
+    where s.couple = m.couple order by s.day desc limit 60) x);
+end $$;
+
+-- Everything this person entered. Pictures are the small versions: the full ones would not fit into one answer.
+create or replace function public.app_export(p_init text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := private.me(p_init);
+begin
+  return jsonb_build_object(
+    'account', jsonb_build_object('email', m.email, 'name', m.name, 'telegram_id', m.tg_id, 'language', m.lang, 'time_zone', m.tz, 'created', m.created_at,
+      'notifications', m.notify, 'circle_name', m.handle),
+    'entries', (select coalesce(jsonb_agg(jsonb_build_object('type', coll, 'id', id, 'updated', updated_at, 'data', data - 'img') order by coll, updated_at), '[]')
+      from public.docs where couple = m.couple and author = m.id and not deleted and coll <> 'photo'),
+    'messages', (select coalesce(jsonb_agg(jsonb_build_object('sent', created_at, 'type', kind, 'text', text) order by id), '[]')
+      from public.messages where author = m.id and not deleted),
+    'answers', (select coalesce(jsonb_agg(jsonb_build_object('day', day, 'text', text) order by day), '[]') from public.answers where member = m.id),
+    'circle_posts', (select coalesce(jsonb_agg(jsonb_build_object('written', created_at, 'text', text) order by id), '[]') from public.posts where author = m.id));
+end $$;
+
+-- ───────────────────────── women's circles ────────────────────────
+-- Open to people who say they are a woman or who track their own cycle. Members see made-up names only: no function returns
+-- a member's id, and what somebody writes is never shown to the partner they are connected to.
+create or replace function private.circle_me(p_init text, p_named boolean default true) returns public.members
+language plpgsql set search_path = '' as $$
+declare m public.members := private.me(p_init);
+begin
+  if m.banned then raise exception 'circle_banned' using errcode = 'PT403'; end if;
+  if not exists (select 1 from public.app_config where key = 'community' and value = 'on') or not exists (
+    select 1 from public.docs where couple = m.couple and not deleted
+      and ((coll = 'meta' and id = 'u' || m.id and data->>'gender' = 'female') or (coll = 'cycle' and id = m.id::text))) then
+    raise exception 'circle_closed' using errcode = 'PT403';
+  end if;
+  if p_named and m.handle is null then raise exception 'circle_name' using errcode = 'PT403'; end if;
+  return m;
+end $$;
+
+create or replace function private.in_circle(p_circle bigint, m public.members) returns boolean
+language sql stable set search_path = '' as $$
+  select exists (select 1 from public.circles where id = p_circle and topic is not null)
+      or exists (select 1 from public.circle_members where circle = p_circle and member = m.id) $$;
+
+create or replace function private.sees(p public.posts, m public.members) returns boolean
+language sql stable set search_path = '' as $$
+  select p.author = m.id or (not p.hidden
+    and not exists (select 1 from public.members where id = p.author and couple = m.couple)
+    and not exists (select 1 from public.blocks where (member = m.id and other = p.author) or (member = p.author and other = m.id))) $$;
+
+-- A post that this person can see, or an error.
+create or replace function private.seen_post(p_post bigint, m public.members) returns public.posts
+language plpgsql stable set search_path = '' as $$
+declare x public.posts;
+begin
+  select * into x from public.posts where id = p_post;
+  if x.id is null or not private.in_circle(x.circle, m) or not private.sees(x, m) then raise exception 'gone' using errcode = 'PT404'; end if;
+  return x;
+end $$;
+
+create or replace function public.app_circles(p_init text, p_lang text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := private.circle_me(p_init, false);
+begin
+  if m.handle is null then return '{"me":null}'; end if;
+  if p_lang !~ '^(en|fa|ar|tr|es|fr|de|ru|pt|hi|zh|ja|ko)$' then p_lang := 'en'; end if;
+  insert into public.circles(topic, lang) select x, p_lang from unnest(array['pain','irregular','mood','pcos','products','care','love','ask']) x
+    where not exists (select 1 from public.circles where topic = x and lang = p_lang) on conflict do nothing;
+  return jsonb_build_object('me', jsonb_build_object('handle', m.handle, 'face', m.face, 'blocked', (select count(*) from public.blocks where member = m.id)),
+    'rooms', (select jsonb_agg(jsonb_build_object('id', c.id, 'topic', c.topic, 'posts', (
+        select count(*) from public.posts p where p.circle = c.id and p.parent is null and not p.hidden)) order by c.id) from public.circles c where c.lang = p_lang),
+    'own', (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'about', c.about, 'code', c.code, 'owner', c.owner = m.id,
+        'members', (select count(*) from public.circle_members where circle = c.id)) order by c.id), '[]')
+      from public.circles c join public.circle_members k on k.circle = c.id and k.member = m.id));
+end $$;
+
+create or replace function public.app_circle_name(p_init text, p_handle text, p_face text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := private.circle_me(p_init, false);
+begin
+  p_handle := regexp_replace(trim(p_handle), '\s+', ' ', 'g');
+  if (length(p_handle) between 2 and 20 and p_handle !~ '[@/<>:.]' and p_handle ~ '[[:alpha:]]' and length(p_face) between 1 and 8) is not true then
+    raise exception 'bad_name' using errcode = 'PT400';
+  end if;
+  update public.members set handle = p_handle, face = p_face where id = m.id;
+exception when unique_violation then raise exception 'taken' using errcode = 'PT409';
+end $$;
+
+create or replace function public.app_circle_new(p_init text, p_name text, p_about text default '') returns bigint
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := private.circle_me(p_init); c bigint;
+begin
+  if (length(trim(p_name)) between 1 and 40 and length(coalesce(p_about, '')) <= 200) is not true then raise exception 'bad_data' using errcode = 'PT400'; end if;
+  perform private.too_many((select count(*) >= 5 from public.circles where owner = m.id));
+  insert into public.circles(name, about, owner, code) values (trim(p_name), trim(coalesce(p_about, '')), m.id, private.code()) returning id into c;
+  insert into public.circle_members values (c, m.id);
+  return c;
+end $$;
+
+create or replace function public.app_circle_join(p_init text, p_code text) returns bigint
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := private.circle_me(p_init); c public.circles;
+begin
+  select * into c from public.circles where code = upper(trim(p_code)) for update;
+  if c.id is null then return null; end if;
+  if not exists (select 1 from public.circle_members where circle = c.id and member = m.id) then
+    if (select count(*) >= 50 from public.circle_members where circle = c.id) then raise exception 'circle_full' using errcode = 'PT409'; end if;
+    insert into public.circle_members values (c.id, m.id);
+  end if;
+  return c.id;
+end $$;
+
+-- The owner closes the circle for everyone; anybody else just leaves.
+create or replace function public.app_circle_leave(p_init text, p_circle bigint) returns void
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := private.circle_me(p_init);
+begin
+  delete from public.circles where id = p_circle and owner = m.id;
+  delete from public.circle_members where circle = p_circle and member = m.id;
+end $$;
+
+-- Posts of a circle, newest first, or the replies to p_parent, oldest first.
+create or replace function public.app_posts(p_init text, p_circle bigint, p_parent bigint default null, p_before bigint default null) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := private.circle_me(p_init); owner boolean;
+begin
+  if not private.in_circle(p_circle, m) then raise exception 'gone' using errcode = 'PT404'; end if;
+  if p_parent is not null and (private.seen_post(p_parent, m)).circle <> p_circle then raise exception 'gone' using errcode = 'PT404'; end if;
+  owner := exists (select 1 from public.circles c where c.id = p_circle and c.owner = m.id);
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'text', p.text, 'handle', a.handle, 'face', a.face, 'mine', p.author = m.id, 'hidden', p.hidden,
+      'owner', owner, 'ts', extract(epoch from p.created_at) * 1000,
+      'hearts', (select count(*) from public.hearts where post = p.id),
+      'hearted', exists (select 1 from public.hearts where post = p.id and member = m.id),
+      'replies', (select count(*) from public.posts r where r.parent = p.id and private.sees(r, m)))
+      order by case when p_parent is null then -p.id else p.id end), '[]')
+    from (select * from public.posts x where x.circle = p_circle and x.parent is not distinct from p_parent and private.sees(x, m)
+        and (p_before is null or x.id < p_before)
+      order by x.id desc limit case when p_parent is null then 20 else 200 end) p
+    join public.members a on a.id = p.author);
+end $$;
+
+create or replace function public.app_post(p_init text, p_circle bigint, p_text text, p_parent bigint default null) returns bigint
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := private.circle_me(p_init); up public.posts; a public.members; r bigint;
+        plain text := translate(p_text, '۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', '01234567890123456789');
+begin
+  if (length(trim(p_text)) between 1 and 2000) is not true then raise exception 'bad_data' using errcode = 'PT400'; end if;
+  if not private.in_circle(p_circle, m) then raise exception 'gone' using errcode = 'PT404'; end if;
+  if plain ~* '(https?:|www\.|t\.me|[a-z0-9-]+\.(com|net|org|ir|me|io|co|ru|de|app|info|link|shop|xyz)([^a-z]|$)|@[a-z0-9_.]{3,}|[0-9]([ ().-]*[0-9]){8,})' then
+    raise exception 'no_contact' using errcode = 'PT400';
+  end if;
+  if p_parent is not null then
+    up := private.seen_post(p_parent, m);
+    if up.circle <> p_circle or up.parent is not null then raise exception 'gone' using errcode = 'PT404'; end if;
+  end if;
+  perform private.too_many((select count(*) filter (where parent is null) >= 10 and p_parent is null or count(*) >= 80
+    from public.posts where author = m.id and created_at > now() - interval '1 day'));
+  insert into public.posts(circle, parent, author, text) values (p_circle, p_parent, m.id, trim(p_text)) returning id into r;
+  if up.author <> m.id then
+    select * into a from public.members where id = up.author;
+    delete from public.outbox where to_id = a.id and kind = 'reply';  -- one notice is enough
+    if private.wants(a.notify, 'circle') then perform private.tell(a, a.id, 'reply', '{}'); end if;  -- says nothing about the circle: screens get seen
+  end if;
+  return r;
+end $$;
+
+create or replace function public.app_heart(p_init text, p_post bigint) returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := private.circle_me(p_init); x public.posts := private.seen_post(p_post, m);
+begin
+  delete from public.hearts where post = x.id and member = m.id;
+  if found then return false; end if;
+  insert into public.hearts values (x.id, m.id);
+  return true;
+end $$;
+
+create or replace function public.app_report(p_init text, p_post bigint, p_reason text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := private.circle_me(p_init); x public.posts := private.seen_post(p_post, m);
+begin
+  if p_reason !~ '^[a-z]{1,20}$' or x.author = m.id then raise exception 'bad_data' using errcode = 'PT400'; end if;
+  perform private.too_many((select count(*) >= 20 from public.reports where member = m.id and created_at > now() - interval '1 day'));
+  insert into public.reports(post, member, reason) values (x.id, m.id, p_reason) on conflict do nothing;
+  update public.posts set hidden = true where id = x.id and not reviewed and (select count(*) from public.reports where post = x.id) >= 3;
+end $$;
+
+-- Neither of the two sees the other again. p_kick: the owner also takes them out of the circle and changes its code.
+create or replace function public.app_block(p_init text, p_post bigint, p_kick boolean default false) returns void
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := private.circle_me(p_init); x public.posts := private.seen_post(p_post, m);
+begin
+  if x.author = m.id then raise exception 'bad_data' using errcode = 'PT400'; end if;
+  if p_kick then
+    update public.circles set code = private.code() where id = x.circle and owner = m.id;
+    if not found then raise exception 'forbidden' using errcode = 'PT403'; end if;
+    delete from public.circle_members where circle = x.circle and member = x.author;
+    delete from public.posts where circle = x.circle and author = x.author;
+  else
+    insert into public.blocks values (m.id, x.author) on conflict do nothing;
+  end if;
+end $$;
+create or replace function public.app_unblock(p_init text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := private.circle_me(p_init);
+begin delete from public.blocks where member = m.id; end $$;
+
+create or replace function public.app_post_delete(p_init text, p_post bigint) returns void
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := private.circle_me(p_init);
+begin
+  delete from public.posts p where p.id = p_post and (p.author = m.id or exists (select 1 from public.circles where id = p.circle and owner = m.id));
+end $$;
+
 -- ───────────────────────────── bot API ────────────────────────────
-create or replace function public.bot_setup(p_secret text, p_username text)
+-- p_community: somebody receives the reports. Without a moderator the circles stay closed.
+drop function if exists public.bot_setup(text, text);
+create or replace function public.bot_setup(p_secret text, p_username text, p_community boolean default false)
 returns void language sql security definer set search_path = '' as $$
-  insert into public.app_config(key, value) values ('webapp_secret', p_secret), ('bot_username', p_username)
+  insert into public.app_config(key, value) values ('webapp_secret', p_secret), ('bot_username', p_username),
+    ('community', case when p_community then 'on' else 'off' end)
   on conflict (key) do update set value = excluded.value $$;
 
 -- The key pair that signs web notifications. The first one stays: a new one would invalidate every subscription.
@@ -586,50 +925,82 @@ end $$;
 create or replace function public.bot_ack(p_id bigint) returns void
 language sql security definer set search_path = '' as $$ delete from public.outbox where id = p_id $$;
 
--- Claims today's question for every pair that has not had it; returns the people to message.
-create or replace function public.bot_question(p_day date, p_q int) returns jsonb
-language sql security definer set search_path = '' as $$
-  with fresh as (
-    insert into public.questions_sent(couple, day, q)
-      select couple, p_day, p_q from public.members group by couple
-        having count(*) = 2 and bool_and(tg_id is not null and private.wants(notify, 'question'))
-      on conflict do nothing returning couple)
-  select coalesce(jsonb_agg(jsonb_build_object('tg_id', m.tg_id, 'lang', m.lang)), '[]')
-  from fresh join public.members m using (couple) $$;
+drop function if exists public.bot_question(date, int);
+drop function if exists public.bot_answer(bigint, text, date);
+drop function if exists public.bot_reminders(date);
 
--- Records an answer to the latest question since p_since. status: none | dup | saved | both
-create or replace function public.bot_answer(p_tg bigint, p_text text, p_since date) returns jsonb
+-- Announces today's question, once per couple, when it is p_hour o'clock where they are. Returns who has not answered yet.
+create or replace function public.bot_question(p_hour int) returns jsonb
 language plpgsql security definer set search_path = '' as $$
-declare m public.members; d date; r jsonb;
+declare c text; q public.questions_sent; r jsonb := '[]';
+begin
+  for c in select couple from (select couple, (array_agg(tz order by id))[1] tz from public.members group by couple having count(*) = 2) x
+      where extract(hour from private.local(tz)) >= p_hour and not exists (
+        select 1 from public.questions_sent s where s.couple = x.couple and s.day = private.local(x.tz)::date and s.asked)
+      limit 200
+  loop
+    q := private.question(c);
+    update public.questions_sent set asked = true where couple = c and day = q.day;
+    r := r || (select coalesce(jsonb_agg(jsonb_build_object('tg_id', m.tg_id, 'lang', m.lang, 'q', q.q, 'subs', private.subs(m.id)) order by m.id), '[]')
+      from public.members m where m.couple = c and private.wants(m.notify, 'question')
+        and not exists (select 1 from public.answers a where a.couple = c and a.day = q.day and a.member = m.id));
+  end loop;
+  return r;
+end $$;
+
+create or replace function public.bot_answer(p_tg bigint, p_text text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare m public.members;
 begin
   select * into m from public.members where tg_id = p_tg;
   if not found then return '{"status":"none"}'; end if;
-  perform private.lock_couple(m.couple);
-  select max(day) into d from public.questions_sent where couple = m.couple and day >= p_since;
-  if d is null then return jsonb_build_object('status', 'none', 'lang', m.lang); end if;
-  insert into public.answers(couple, day, member, text) values (m.couple, d, m.id, p_text) on conflict do nothing;
-  if not found then return jsonb_build_object('status', 'dup', 'lang', m.lang); end if;
-  select jsonb_agg(jsonb_build_object('tg_id', x.tg_id, 'lang', x.lang, 'name', private.dname(x.id), 'text', a.text))
-    into r from public.members x join public.answers a on a.couple = x.couple and a.day = d and a.member = x.id
-    where x.couple = m.couple;
-  return jsonb_build_object('lang', m.lang, 'status', case when jsonb_array_length(r) = 2 then 'both' else 'saved' end,
-    'answers', case when jsonb_array_length(r) = 2 then r end);
+  return private.give_answer(m, p_text) || jsonb_build_object('lang', m.lang);
 end $$;
 
--- Claims the day; null when the reminders of p_day were already handed out.
-create or replace function public.bot_reminders(p_day date) returns jsonb
+-- The reminders of everyone for whom a new day has reached p_hour. Each person's day is handed out once; null: nobody is due.
+create or replace function public.bot_reminders(p_hour int) returns jsonb
 language plpgsql security definer set search_path = '' as $$
+declare who bigint[];
 begin
-  insert into public.app_config(key, value) values ('reminded', p_day::text)
-    on conflict (key) do update set value = excluded.value where public.app_config.value < excluded.value;
-  if not found then return null; end if;
+  with due as (
+    update public.members set reminded = private.local(tz)::date where id in (
+      select id from public.members where extract(hour from private.local(tz)) >= p_hour and reminded is distinct from private.local(tz)::date limit 200)
+    returning id)
+  select array_agg(id) into who from due;
+  if who is null then return null; end if;
   return (
-    select coalesce(jsonb_agg(jsonb_build_object('coll', d.coll, 'id', d.id, 'data', d.data, 'tg_id', m.tg_id, 'lang', m.lang,
+    select coalesce(jsonb_agg(jsonb_build_object('coll', d.coll, 'id', d.id, 'data', d.data, 'tg_id', m.tg_id, 'lang', m.lang, 'day', m.reminded,
       'subs', private.subs(m.id), 'own', d.coll = 'cycle' and d.id = m.id::text,
       'owner', case when d.coll = 'cycle' then private.dname(d.author) when d.id = 'bday_' || d.author then private.dname(d.author) end)), '[]')
     from public.docs d join public.members m using (couple)
-    where not d.deleted and (m.tg_id is not null or exists (select 1 from public.push_subs where member = m.id)) and not private.hidden(d, m.id)
+    where m.id = any(who) and not d.deleted and (m.tg_id is not null or exists (select 1 from public.push_subs where member = m.id)) and not private.hidden(d, m.id)
       and ((d.coll = 'events' and private.wants(m.notify, 'reminder')) or (d.coll = 'cycle' and private.wants(m.notify, 'cycle'))));
+end $$;
+
+-- Reported posts for the moderator, each new report once.
+create or replace function public.bot_reports() returns jsonb
+language sql security definer set search_path = '' as $$
+  with fresh as (update public.reports set told = true where not told returning post)
+  select coalesce(jsonb_agg(jsonb_build_object('post', p.id, 'text', p.text, 'handle', a.handle, 'hidden', p.hidden,
+      'reasons', (select string_agg(reason, ', ') from public.reports where post = p.id))), '[]')
+  from public.posts p join public.members a on a.id = p.author where p.id in (select post from fresh) and not p.reviewed $$;
+
+-- p_action: keep | remove | ban
+create or replace function public.bot_moderate(p_post bigint, p_action text) returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare a bigint;
+begin
+  select author into a from public.posts where id = p_post;
+  if a is null then return false; end if;
+  if p_action = 'keep' then update public.posts set hidden = false, reviewed = true where id = p_post;
+  elsif p_action = 'remove' then delete from public.posts where id = p_post;
+  elsif p_action = 'ban' then
+    update public.members set banned = true where id = a;
+    delete from public.circles where owner = a;
+    delete from public.posts where author = a;
+    delete from public.circle_members where member = a;
+  else return false; end if;
+  return true;
 end $$;
 
 -- ─────────────────────────── permissions ──────────────────────────

@@ -3,12 +3,13 @@ import { REASONS } from "./data.js";
 import { daysBetween, today } from "./dates.js";
 import { LANGS, n, prefs, t } from "./i18n.js";
 import { langSheet } from "./login.js";
-import { erase, inviteCode, inviteLink, join, linkCode, load, logOut, mine, one, setNotify, store, unpair } from "./store.js";
-import { $, addToHome, applyPrefs, attempt, choice, confirmBox, copy, esc, opt, seg, sheet, toast, toggle } from "./ui.js";
+import { erase, exportData, inviteCode, inviteLink, join, linkCode, load, logOut, mine, one, setNotify, store, unpair } from "./store.js";
+import { $, addToHome, applyPrefs, attempt, choice, confirmBox, copy, esc, opt, seg, sheet, tg, toast, toggle } from "./ui.js";
 import { textSheet } from "./onboarding.js";
 import { avatar, nameFor } from "./screens.js";
 import * as sheets from "./sheets.js";
 import { calendarSheet, cycleSheet } from "./cycle.js";
+import { circleOpen, circlePage } from "./circle.js";
 import { disablePush, enablePush, pushActive, pushProblem } from "./push.js";
 
 const item = (go, ic, key, value = "") => `<button class="item" data-go="${go}">${icon(ic)}<span>${t(key)}</span><small dir="auto">${value}</small>${icon("back", prefs.rtl ? "" : "turn")}</button>`;
@@ -21,9 +22,9 @@ export function settingsPage(render) {
       <div class="item">${icon("cal")}<span>${t("calendar")}</span></div>${seg("cl", [["g", t("greg")], ["j", t("jal")]], prefs.calendar)}
       <div class="item">${icon("sun")}<span>${t("theme")}</span></div>${seg("th", [["", t("system")], ["light", t("light")], ["dark", t("dark")]], prefs.theme)}
       ${item("home", "home", "addHome")}</div>
-    <h3>${t("together")}</h3><div class="group">${item("since", "ring", "since", since ? `${n(Math.max(0, daysBetween(since, today())))} ${t("days")}` : "")}${item("cycle", "drop", "cycleT")}${item("archive", "image", "archive")}${store.partner ? `<div class="item">${icon("heart")}<span>${t("relStatus")}</span><small class="okk">${t("connected")}</small></div><button class="item danger" data-go="unpair">${icon("unlink")}<span>${t("unpair")}</span></button>` : item("code", "key", "invCode") + item("join", "heart", "join")}</div>
+    <h3>${t("together")}</h3><div class="group">${item("since", "ring", "since", since ? `${n(Math.max(0, daysBetween(since, today())))} ${t("days")}` : "")}${item("cycle", "drop", "cycleT")}${item("archive", "image", "archive")}${circleOpen() ? item("circle", "chat", "circleT") : ""}${store.partner ? `<div class="item">${icon("heart")}<span>${t("relStatus")}</span><small class="okk">${t("connected")}</small></div><button class="item danger" data-go="unpair">${icon("unlink")}<span>${t("unpair")}</span></button>` : item("code", "key", "invCode") + item("join", "heart", "join")}</div>
     <h3>${t("legal")}</h3><div class="group">${item("privacy", "shield", "privacy")}${item("terms", "doc", "terms")}</div>
-    <h3>${t("account")}</h3><div class="group">${item("logout", "exit", "logout")}<button class="item danger" data-go="del">${icon("trash")}<span>${t("deleteAcc")}</span></button></div>`;
+    <h3>${t("account")}</h3><div class="group">${item("export", "doc", "exportT")}${item("logout", "exit", "logout")}<button class="item danger" data-go="del">${icon("trash")}<span>${t("deleteAcc")}</span></button></div>`;
   };
   const s = sheet(t("settings"), `<div id="st"></div>`, null, "", true);
   const draw = () => {
@@ -37,6 +38,7 @@ export function settingsPage(render) {
     profile: sheets.profileSheet, notifs: notifySheet, lang: () => langSheet(reopen), home: addToHome,
     since: sheets.sinceSheet, cycle: () => mine("cycle") ? calendarSheet(store.me) : cycleSheet(), archive: sheets.archiveSheet, code: codeSheet, join: () => joinSheet(reopen),
     privacy: () => textSheet("privacy"), terms: () => textSheet("terms"), del: eraseSheet,
+    circle: () => circlePage(), export: download,
     logout: async () => { if (await confirmBox(t("logoutQ")) && await attempt(async () => { await disablePush().catch(() => {}); await logOut(); })) location.reload(); },
     unpair: async () => { if (await confirmBox(t("unpairQ", { name: nameFor(store.partner.id) })) && await attempt(unpair)) reopen(); },
   };
@@ -45,8 +47,19 @@ export function settingsPage(render) {
   draw();
 }
 
+/** Everything this person entered, as a file. Telegram's browser cannot save files. */
+async function download() {
+  if (tg()?.initData) return toast(t("exportWeb"));
+  await attempt(async () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(await exportData(), null, 2)], { type: "application/json" }));
+    a.download = "my-data.json"; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  });
+}
+
 function notifySheet() {
-  const kinds = [["chat", "chat"], ["status", "nStatus"], ["miss", "nMiss"], ["snap", "snaps"], ["diary", "diary"], ["events", "events"], ["question", "nQuestion"], ["reminder", "nReminder"], ["cycle", "nCycle"]];
+  const kinds = [["chat", "chat"], ["status", "nStatus"], ["miss", "nMiss"], ["snap", "snaps"], ["diary", "diary"], ["events", "events"], ["question", "nQuestion"], ["reminder", "nReminder"], ["cycle", "nCycle"], ...(circleOpen() ? [["circle", "nCircle"]] : [])];
   const on = k => store.notify[k] !== false;
   const no = pushProblem();
   const s = sheet(t("notifs"), `${no === "none" ? "" : toggle("push", t("pushT"), pushActive(), "phone", no ? t(no) : "")}${store.telegram || store.demo ? "" : `<div class="card"><p>${t("connectTgS")}</p><button class="btn" id="ct">${icon("send", "flip")} ${t("connectTg")}</button></div>`}${toggle("n_all", t("notifs"), on("all"), "bell")}<div class="lbl">${t("nMsg")}</div><div id="kinds">${kinds.map(([k, key]) => toggle("n_" + k, t(key), on(k))).join("")}</div>`);

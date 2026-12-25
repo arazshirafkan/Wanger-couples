@@ -7,6 +7,7 @@ import { $, attempt, buzz, esc, fmtDate, pushBack, toast } from "./ui.js";
 import * as sheets from "./sheets.js";
 import { openChat } from "./chat.js";
 import * as cycle from "./cycle.js";
+import { circleCard, circleOpen, circlePage } from "./circle.js";
 import { ringOf, ringPage } from "./ring.js";
 import { settingsPage } from "./settings.js";
 
@@ -20,7 +21,7 @@ export function avatar(id, size) {
   const p = meta(id)?.photo;
   return /^data:image\/jpeg;base64,/.test(p || "") ? `<img class="av" style="--s:${size}px" src="${esc(p)}" alt="">` : `<span class="av" style="--s:${size}px">${esc([...nameFor(id)][0])}</span>`;
 }
-function ago(ts) {
+export function ago(ts) {
   const m = Math.floor((Date.now() - ts) / 6e4);
   return m < 1 ? t("now") : m < 60 ? t("minAgo", { n: n(m) }) : m < 1440 ? t("hAgo", { n: n(Math.floor(m / 60)) }) : t("dAgo", { n: n(Math.floor(m / 1440)) });
 }
@@ -49,9 +50,12 @@ function home() {
     const cnt = m => m?.day === today() ? m.count : 0;
     h += `<section class="card row"><div class="grow"><b>${t("missT")}</b><small>${t("missS", { name, a: n(cnt(theirs("miss"))), b: n(cnt(mine("miss"))) })}</small></div><button class="missb" data-do="miss" aria-label="${t("missT")}">🥺</button></section>`;
   }
+  const q = store.question;
+  if (q) h += `<section class="card quest"><small>💌 ${t("dq")}</small><h2>${esc(t("q" + q.q))}</h2>${q.mine ? `<p class="pre qa" dir="auto"><small>${t("you")}</small>${esc(q.mine)}</p>${q.theirs ? `<p class="pre qa" dir="auto"><small>${name}</small>${esc(q.theirs)}</p>` : `<p class="mute">${t("dqWait", { name })}</p>`}<button class="link" data-do="answers">${t("dqPast")}</button>` : `<p class="mute">${q.ready ? t("dqReady", { name }) : t("dqHidden")}</p><button class="btn" data-do="question">${t("dqAnswer")}</button>`}</section>`;
   if (since) { const r = ringOf(since); h += `<button class="card row" data-do="ring"><span class="ring ${r.tier}">${n(r.d)}</span><span class="grow"><b>${t("daysTogether", { n: n(r.d) })}</b><small>${[t(r.tier), r.note].filter(Boolean).join(" · ")}</small></span></button>`; }
   if (cyc?.share) h += cycleCard(cyc, t("cycleOf", { name }), p.id);
   if (own) h += cycleCard(own, t("cycleT"), store.me);
+  if (circleOpen()) h += circleCard();
   const sn = all("snap").sort((a, b) => b.ts - a.ts);
   if (sn.length) h += `<h3>${t("snaps")}</h3><div class="strip">${sn.map(x => `<button data-snap="${esc(x.id)}" aria-label="${esc(who(x.author))}"><img src="${esc(x.thumb)}" alt=""><small>${esc(who(x.author))}</small></button>`).join("")}</div>`;
   const wk = upcoming().filter(x => x.left <= 7);
@@ -140,11 +144,11 @@ export function render() {
 }
 const setTab = tab => { ui.tab = tab; ui.mq = ui.aq = ""; if (tab !== "status") ui.draft = null; render(); scrollTo(0, 0); };
 /** Where a notification leads. */
-export function openPage(go) { if (go === "chat") { if (store.partner) openChat(render); } else if (PAGES[go]) { document.querySelectorAll(".shade").forEach(x => x.close?.()); setTab(go); } }
+export function openPage(go) { if (go === "chat") { if (store.partner) openChat(render); } else if (go === "circle") { if (circleOpen()) circlePage(); } else if (PAGES[go]) { document.querySelectorAll(".shade").forEach(x => x.close?.()); setTab(go); } }
 const redraft = () => { $("#cur").innerHTML = current(); $("#mg").innerHTML = moodGrid(); $("#ag").innerHTML = actGrid(); buzz(); };
 
 const DO = {
-  settings: () => settingsPage(render), note: sheets.noteSheet, ring: () => ringPage(render), miss: sheets.miss, invite: sheets.invite, chat: () => openChat(render),
+  settings: () => settingsPage(render), note: sheets.noteSheet, ring: () => ringPage(render), miss: sheets.miss, question: sheets.questionSheet, answers: sheets.pastAnswers, circle: () => circlePage(), invite: sheets.invite, chat: () => openChat(render),
   cycle: () => cycle.cycleSheet(), cStart: b => { b.disabled = true; cycle.startToday().then(() => { b.disabled = false; }); }, cEnd: () => cycle.endToday(), cLog: () => cycle.daySheet(), manMood: () => sheets.manageSheet("mood", MOODS, render), manAct: () => sheets.manageSheet("act", ACTS, render),
   event: () => sheets.eventSheet(), entry: () => sheets.diarySheet(), snap: sheets.snapSheet,
   ownMood: () => sheets.customSheet("mood", c => { Object.assign(ui.draft, { label: c.name, emoji: c.emoji }); redraft(); }),

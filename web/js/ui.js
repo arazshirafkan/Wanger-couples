@@ -26,7 +26,8 @@ export function addToHome() {
   if (tg()?.initData && supports("8.0")) tg().addToHomeScreen();
   else if (prompter) { prompter.prompt(); prompter = null; } else toast(t("cantHome"));
 }
-const ERRORS = { google_required: "googleFail", expired: "expired", bad_auth: "expired", not_configured: "notReady", too_large: "tooBig", already_paired: "notSaved", no_partner: "needPartner" };
+const ERRORS = { google_required: "googleFail", expired: "expired", bad_auth: "expired", not_configured: "notReady", too_large: "tooBig", already_paired: "notSaved", no_partner: "needPartner", too_many: "tooMany", too_young: "tooYoung",
+  circle_banned: "circleNo", circle_closed: "circleNo", circle_name: "circleNo", circle_full: "circleFull", gone: "goneT", taken: "taken", bad_name: "nickS", no_contact: "noContact" };
 export const errorText = e => t(ERRORS[e.message] || (e.message === "offline" ? "offline" : "notSaved"));
 /** Runs a save; reports failure and returns false instead of throwing. */
 export async function attempt(fn, ok) {

@@ -6,7 +6,6 @@ import hmac
 import json
 import logging
 import os
-from zoneinfo import ZoneInfo
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -18,25 +17,22 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Cont
 
 from db import DB
 from logic import next_occurrence, phase_starts_today
-from texts import QUESTIONS, TEXTS, label, pick, t
+from texts import TEXTS, label, pick, t
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines contain the bot token
 log = logging.getLogger("bot")
 
-PAGES = {"chat": "chat", "diary": "diary", "events": "events"}  # the page that a web notification opens
+PAGES = {"chat": "chat", "diary": "diary", "events": "events", "reply": "circle"}  # the page that a web notification opens
 LINK = "g_"  # start parameter of an account link code
 REQUIRED = ("BOT_TOKEN", "APP_URL", "SUPABASE_URL", "SUPABASE_SERVICE_KEY")
-TZ = ZoneInfo(os.getenv("TZ_NAME") or "Asia/Tehran")
 QUESTION_HOUR = int(os.getenv("QUESTION_HOUR") or 20)
 REMINDER_HOUR = int(os.getenv("REMINDER_HOUR") or 9)
 DEFAULT_LANG = os.getenv("DEFAULT_LANG") or "en"
 APP_URL = (os.getenv("APP_URL") or "").rstrip("/")
-
-
-def now():
-    return dt.datetime.now(TZ)
+ADMIN = int(os.getenv("ADMIN_TG_ID") or 0)  # who receives the reports; without one the women's circles stay closed
+MODERATE = {"keep": "✅ Keep", "remove": "🗑 Remove", "ban": "⛔ Ban the author"}
 
 
 def lang_of(row):
@@ -131,19 +127,14 @@ async def link(u: Update, c: ContextTypes.DEFAULT_TYPE):
 
 
 async def answer(u: Update, c: ContextTypes.DEFAULT_TYPE):
-    since = (now().date() - dt.timedelta(days=1)).isoformat()  # last night's question can still be answered
-    r = await c.bot_data["db"].rpc("bot_answer", p_tg=u.effective_user.id, p_text=u.message.text, p_since=since)
-    if r["status"] != "both":
-        lang = r.get("lang") or pick(u.effective_user.language_code, DEFAULT_LANG)
-        await send(c.bot, u.effective_user.id, t(lang, r["status"]), reply_markup=open_button(lang) if r["status"] == "none" else None)
-        return
-    for m in r["answers"]:
-        if not m["tg_id"]:
-            continue
-        # One message per answer: two long answers together would pass Telegram's length limit.
-        await send(c.bot, m["tg_id"], t(lang_of(m), "answers"))
-        for a in r["answers"]:
-            await send(c.bot, m["tg_id"], f"{a['name']}: {a['text']}")
+    """A text message is the answer to today's question. The partner hears of it through the outbox."""
+    user = u.effective_user
+    r = await c.bot_data["db"].rpc("bot_answer", p_tg=user.id, p_text=u.message.text)
+    lang = r.get("lang") or pick(user.language_code, DEFAULT_LANG)
+    if r["status"] == "both":
+        await send(c.bot, user.id, t(lang, "answers") + f"\n\n{r['name']}: {r['text']}")
+    else:
+        await send(c.bot, user.id, t(lang, r["status"]), reply_markup=open_button(lang) if r["status"] == "none" else None)
 
 
 def outbox_text(lang, row):
@@ -182,11 +173,12 @@ async def deliver_push(c: ContextTypes.DEFAULT_TYPE):
     await deliver(c, "push")  # a job of its own: trouble with Telegram must not hold back the web app
 
 
-def reminder_messages(rows, today):
-    """(row, kind, text) for every reminder due today."""
+def reminder_messages(rows):
+    """(row, kind, text) for every reminder that is due on the reader's own day."""
     for r in rows:
         d, lang = r["data"], lang_of(r)
         try:
+            today = dt.date.fromisoformat(r["day"])
             if r["coll"] == "events":
                 o = next_occurrence(d, today)
                 n = (o - today).days if o else None
@@ -204,18 +196,39 @@ def reminder_messages(rows, today):
 
 
 async def daily(c: ContextTypes.DEFAULT_TYPE):
-    """Runs every few minutes; the database hands each day's work out once, so restarts neither skip nor repeat."""
-    db, at = c.bot_data["db"], now()
-    today = at.date()
-    if at.hour >= REMINDER_HOUR:
-        for r, kind, text in reminder_messages(await db.rpc("bot_reminders", p_day=today.isoformat()) or [], today):
+    """Runs every few minutes. The database hands out each person's day once, at their own local time."""
+    db = c.bot_data["db"]
+    while (rows := await db.rpc("bot_reminders", p_hour=REMINDER_HOUR)) is not None:
+        for r, kind, text in reminder_messages(rows):
             if r["tg_id"]:
                 await send(c.bot, r["tg_id"], text)
             await push(c, r["subs"], lang_of(r), kind, text)
-    if at.hour >= QUESTION_HOUR:
-        i = today.toordinal() % QUESTIONS
-        for m in await db.rpc("bot_question", p_day=today.isoformat(), p_q=i):
-            await send(c.bot, m["tg_id"], t(lang_of(m), "question", q=TEXTS[lang_of(m)]["questions"][i]))
+    for m in await db.rpc("bot_question", p_hour=QUESTION_HOUR):
+        lang = lang_of(m)
+        q = TEXTS[lang]["questions"][m["q"]]
+        if m["tg_id"]:
+            await send(c.bot, m["tg_id"], t(lang, "question", q=q))
+        await push(c, m["subs"], lang, "question", t(lang, "ask", q=q))
+
+
+async def reports(c: ContextTypes.DEFAULT_TYPE):
+    """Sends reported posts to the moderator."""
+    for r in await c.bot_data["db"].rpc("bot_reports"):
+        buttons = InlineKeyboardMarkup([[InlineKeyboardButton(label, callback_data=f"m_{k}_{r['post']}")] for k, label in MODERATE.items()])
+        await send(c.bot, ADMIN, f"🚩 {r['reasons']}{' (hidden)' if r['hidden'] else ''}\n{r['handle']}:\n\n{r['text']}", reply_markup=buttons)
+
+
+async def moderate(u: Update, c: ContextTypes.DEFAULT_TYPE):
+    q = u.callback_query
+    if not ADMIN or u.effective_user.id != ADMIN:
+        return await q.answer()
+    _, action, post = q.data.split("_")
+    done = await c.bot_data["db"].rpc("bot_moderate", p_post=int(post), p_action=action)
+    await q.answer(MODERATE[action] if done else "Already gone")
+    try:
+        await q.edit_message_reply_markup(None)
+    except TelegramError:
+        pass
 
 
 async def on_error(update, c: ContextTypes.DEFAULT_TYPE):
@@ -234,7 +247,7 @@ async def setup(app: Application):
     db = app.bot_data["db"] = DB(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
     # The database verifies Mini App users with this derived key. It cannot control the bot.
     secret = hmac.new(b"WebAppData", os.environ["BOT_TOKEN"].encode(), hashlib.sha256).hexdigest()
-    await db.rpc("bot_setup", p_secret=secret, p_username=app.bot.username)
+    await db.rpc("bot_setup", p_secret=secret, p_username=app.bot.username, p_community=bool(ADMIN))
     private, public = vapid_keys()
     app.bot_data["vapid"] = await db.rpc("bot_vapid", p_private=private, p_public=public)  # the stored pair, if there is one
 
@@ -253,10 +266,13 @@ def main():
     app.add_handler(CommandHandler(["start", "invite"], start, filters=private & filters.UpdateType.MESSAGE))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & private & filters.UpdateType.MESSAGE, answer))
     app.add_handler(CallbackQueryHandler(link, pattern=f"^{LINK}"))
+    app.add_handler(CallbackQueryHandler(moderate, pattern=r"^m_(keep|remove|ban)_\d+$"))
     app.add_error_handler(on_error)
     app.job_queue.run_repeating(deliver, interval=4, first=3)
     app.job_queue.run_repeating(deliver_push, interval=4, first=5)
     app.job_queue.run_repeating(daily, interval=300, first=10)
+    if ADMIN:
+        app.job_queue.run_repeating(reports, interval=30, first=15)
     app.run_polling(allowed_updates=["message", "callback_query"])
 
 

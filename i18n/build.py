@@ -49,11 +49,11 @@ def outputs():
                 "labels": {k: t[k] for k in labels}}
         if re.search(r'[<>&"]', "".join(t.values())):
             raise SystemExit(f"{lang}: the web app puts texts into HTML, so < > & and straight double quotes are not allowed")
-        web = {k: t[k] for k in keys if not k.startswith("b_") and not re.fullmatch(r"q\d+", k)}
+        web = {k: t[k] for k in keys if not k.startswith("b_")}
         for name, data in (("web", web), ("bot", bot)):
             out[ROOT / name / "lang" / f"{lang}.json"] = json.dumps(data, ensure_ascii=False, indent=0) + "\n"
-    out[ROOT / "web/privacy.html"] = legal(src, "privacy", lambda t: t["privacyText"] + "\n\n" + t["privacyMore"])
-    out[ROOT / "web/terms.html"] = legal(src, "terms", lambda t: t["termsText"])
+    out[ROOT / "web/privacy.html"] = legal(src, "privacy", lambda t: t["privacyText"] + "\n\n" + t["privacyMore"] + "\n\n" + t["privacyCircle"])
+    out[ROOT / "web/terms.html"] = legal(src, "terms", lambda t: t["termsText"] + "\n\n" + t["termsAge"])
     return out
 
 
