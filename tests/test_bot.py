@@ -32,7 +32,7 @@ def test_languages():
     keys = json.loads((ROOT / "web/lang/en.json").read_text("utf-8"))
     used = set(re.findall(r"""\bt\(\s*"(\w+)\"""", web)) | set(re.findall(r'"(\w+)"', web)) | set(re.findall(r"\b(\w+):", web))
     assert not {k for k in re.findall(r'\bt\("(\w+)"[,)]', web) if k not in keys}
-    computed = {"i1s", "i2s", "i3s", "i4s", "privacyText", "termsText", "privacyMore"} | {k for k in keys if re.fullmatch(r"q\d+", k) or k.startswith("c_") or k.endswith(("Tip", "Body", "Help"))}
+    computed = {"i1s", "i2s", "i3s", "i4s", "privacyText", "termsText", "privacyMore"} | {k for k in keys if re.fullmatch(r"(q|g|o|idea|cs)\d+|(words|time|gifts|help|touch)[12]|m_\w+", k) or k.startswith(("k_", "kt_", "a_", "z_", "l_", "sh_")) or k.startswith("c_") or k.endswith(("Tip", "Body", "Help"))}
     assert not set(keys) - used - computed, "texts that nothing shows"
 
 
@@ -64,6 +64,11 @@ def test_cycle():
     assert [keys.count(k) for k in ("period", "follicular", "ovulation", "luteal", "pms")] == [5, 8, 3, 7, 5]
     starts = [logic.phase_starts_today({"start": "2026-01-01"}, D(2026, 1, 1) + dt.timedelta(days=i)) for i in range(29)]
     assert [s for s in starts if s] == ["ovulation", "pms", "near", "period"]   # the logged start itself was told already
+    tested = {"start": "2026-01-01", "len": 28, "lh": "2026-01-17"}     # the egg follows a day after the test, the period 14 days later
+    assert [logic.cycle_phase(tested, D(2026, 1, d))[1:] for d in (15, 18)] == [(32, "follicular"), (32, "ovulation")]
+    assert logic.cycle_phase({**tested, "lh": "2025-12-20"}, D(2026, 1, 5))[1] == 28
+    assert logic.phase_starts_today({"start": "2026-01-01", "mode": "preg"}, D(2026, 1, 24)) is None
+    assert [logic.pregnancy_week("2026-10-08", d) for d in (D(2026, 1, 1), D(2026, 1, 8), D(2026, 10, 8), D(2027, 1, 1))] == [1, 2, 41, 43]
     ended = {"start": "2026-01-01", "end": "2026-01-03"}
     assert [logic.cycle_phase(ended, D(2026, 1, d))[2] for d in (3, 4)] == ["period", "follicular"]
 
@@ -76,10 +81,16 @@ def test_web_and_bot_agree():
     const d=await import(b+"dates.js"),x=await import(b+"data.js"),out={o:[],c:[]};
     for(let i=0;i<40000;i+=37){const s=d.fromNum(-14000+i);for(const cal of["g","j"])out.o.push([s,cal,d.nextOccurrence({date:s,cal},"2027-03-01"),d.toJalali(s)])}
     for(let len=21;len<46;len++)for(let i=0;i<50;i++){const s=d.fromNum(20600+i),per=len%10,end=i%3?d.fromNum(20574+i%12):null,p=d.cyclePhase({start:"2026-05-01",len,per,end},s);out.c.push([{start:"2026-05-01",len,per,end},s,[p.day,p.len,p.key]])}
+    for(let i=0;i<50;i++){const c={start:"2026-05-01",len:28,lh:d.fromNum(20574+i)};for(const at of[3,13,20,34]){const s=d.fromNum(20574+at),p=d.cyclePhase(c,s);out.c.push([c,s,[p.day,p.len,p.key]])}}
+    out.w=Array.from({length:320},(_,i)=>d.pregnancyWeek("2026-10-08",d.fromNum(20440+i)));
+    out.needs=x.NEEDS.map(q=>q.slice(0,2));out.replies=x.REPLIES;out.groups=x.SYMPTOM_GROUPS;out.symptoms=x.SYMPTOMS.map(q=>q[0]);
     out.l=[...x.MOODS,...x.ACTS].map(r=>r[0]);
     console.log(JSON.stringify(out))"""
     r = json.loads(subprocess.run(["node", "--input-type=module", "-e", js, str(ROOT)],
                                   capture_output=True, text=True, check=True).stdout)
+    assert r["w"] == [logic.pregnancy_week("2026-10-08", D(1970, 1, 1) + dt.timedelta(days=20440 + i)) for i in range(320)]
+    assert dict(r["needs"]) == bot.NEEDS and r["replies"] == bot.REPLIES
+    assert {g: ["y_" + x for x in names.split()] for g, names in bot.GROUPS.items()} == r["groups"]
     for s, cal, nxt, jal in r["o"]:
         assert logic.next_occurrence({"date": s, "cal": cal}, D(2027, 3, 1)).isoformat() == nxt, (s, cal)
         assert list(logic.to_jalali(D.fromisoformat(s))) == jal
@@ -103,7 +114,7 @@ def test_bad_rows_do_not_stop_reminders():
     assert "تولد علی" in got[0][1] and "علی's birthday" in got[1][1]
     late = [(r["tg_id"], plain(text)) for r, _, text in bot.reminder_messages(on("2026-01-27", rows[3:]))]
     assert [i for i, _ in late] == [1, 3] and late[0][1] == texts.TEXTS["de"]["near"].format(name="Sara") and late[1][1] == texts.TEXTS["en"]["near_me"]
-    assert [r["tg_id"] for r, _, _ in bot.reminder_messages(on("2026-01-24", rows[3:]))] == [1]   # the PMS note is for the partner
+    assert [r["tg_id"] for r, _, _ in bot.reminder_messages(on("2026-01-23", rows[3:]))] == [1]   # the PMS note is for the partner
 
 
 def plain(text):
@@ -249,6 +260,86 @@ def test_whole_bot_flow(rpc, people, monkeypatch):
         assert len(rpc("app_posts", uid=a, p_circle=room)) == 1
         await bot.moderate(said(7, data=f"m_remove_{post}"), ctx())
         assert rpc("app_posts", uid=a, p_circle=room) == []
+        await db.close()
+    asyncio.run(go())
+    server.shutdown()
+
+
+def test_buttons_and_morning(rpc, people, monkeypatch):
+    """Needs, moods and the pill from the chat, without opening the app."""
+    from db import DB
+    from devserver import serve
+    server = serve()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(bot, "APP_URL", "https://x.test")
+    monkeypatch.setattr(bot, "REMINDER_HOUR", 0)
+    (a, a_id), (b_uid, b_id) = people
+    marked = []
+
+    class Bot(FakeBot):
+        async def send_message(self, tg_id, text, reply_markup=None, **kw):
+            await super().send_message(tg_id, text)
+            marked.append([k.callback_data for line in reply_markup.inline_keyboard for k in line] if reply_markup else [])
+
+    async def go():
+        db, b = DB(f"http://127.0.0.1:{server.server_address[1]}", "service"), Bot()
+        c = NS(bot=b, bot_data={"db": db}, args=[])
+
+        def said(tg_id, text="", data=None):
+            async def nothing(*a, **k):
+                pass
+            return NS(effective_user=NS(id=tg_id, language_code={1: "fa", 2: "en"}[tg_id]), message=NS(text=text),
+                      callback_query=NS(data=data, answer=nothing, edit_message_reply_markup=nothing))
+        await bot.quick(said(1, "/miss"), c)
+        assert b.sent == [(1, texts.TEXTS["fa"]["login"])]
+        for tg_id, uid in ((1, a), (2, b_uid)):
+            await bot.link(said(tg_id, data="g_" + rpc("app_link", uid=uid)["code"]), c)
+        b.sent.clear()
+        await bot.tap(said(1, data="x_miss"), c)
+        assert b.sent == [(1, texts.TEXTS["fa"]["needPartner"])]
+        rpc("app_join", uid=b_uid, p_code=rpc("app_invite", uid=a))
+        await bot.deliver(c)
+        b.sent.clear(); marked.clear()
+
+        await bot.quick(said(1, "/need@us_bot"), c)
+        assert "x_need_hug" in marked[-1] and len(marked[-1]) == len(bot.NEEDS) and all(len(x) < 64 for x in marked[-1])
+        await bot.tap(said(1, data="x_need_sweet"), c)
+        await bot.deliver(c)
+        assert b.sent[-1][0] == 2 and "Something sweet" in b.sent[-1][1] and "Chocolate" in b.sent[-1][1]
+        assert len(marked[-1]) == 4 and all(len(x) < 64 for x in marked[-1])
+        answer = next(x for x in marked[-1] if x.endswith("_buying"))
+        await bot.tap(said(2, data=answer), c)
+        await bot.deliver(c)
+        assert b.sent[-1][0] == 1 and texts.label("fa", "a_buying") in b.sent[-1][1] and texts.label("fa", "k_sweet") in b.sent[-1][1]
+        await bot.tap(said(2, data=answer), c)                  # the second tap is too late
+        assert b.sent[-1] == (2, texts.TEXTS["en"]["gone"])
+        await bot.quick(said(1, "/mood"), c)
+        assert len(marked[-1]) == len(bot.MOODS)
+        await bot.tap(said(1, data="x_mood_happy"), c)
+        await bot.deliver(c)
+        assert b.sent[-1] == (2, "😊 Ali feels: Happy")
+
+        today = rpc("app_load", uid=a)["now"]
+        today = dt.datetime.fromtimestamp(today / 1000, dt.UTC).date()
+        rpc("app_put", uid=a, p_coll="cycle", p_id=a_id, p_data={"start": (today - dt.timedelta(days=1)).isoformat(), "len": 28, "per": 5, "share": True})
+        rpc("app_put", uid=a, p_coll="body", p_id=a_id, p_data={"day": today.isoformat(), "sym": ["y_cramps", "Own <b>words</b>"]})
+        rpc("app_put", uid=a, p_coll="letter", p_id="l1", p_data={"text": "secret", "open": (today + dt.timedelta(days=9)).isoformat()})
+        await bot.deliver(c)
+        said_all = "\n".join(m for i, m in b.sent if i == 2)
+        assert "Cramps, Own <b>words</b>" in said_all and "sealed a letter" in said_all and "secret" not in said_all
+        rpc("app_notify", uid=b_uid, p_notify={"morning": True})
+        b.sent.clear()
+        await bot.daily(c)
+        text = next(m for i, m in b.sent if i == 2 and "Good morning" in m)
+        assert "Period · Day 2 of 28" in text and "😊 Happy" in text and "💗 Cramps" in text and "💡" in text
+
+        rpc("app_put", uid=a, p_coll="priv", p_id=a_id, p_data={"pill": {"time": dt.datetime.now(dt.UTC).strftime("%H:%M")}})
+        b.sent.clear()
+        await bot.pills(c)
+        await bot.pills(c)
+        assert b.sent == [(1, texts.TEXTS["fa"]["pill"])] and marked[-1] == ["x_pill"]
+        await bot.tap(said(1, data="x_pill"), c)
+        assert next(d for d in rpc("app_load", uid=a)["docs"] if d["coll"] == "priv")["data"]["pill"]["taken"] == today.isoformat()
         await db.close()
     asyncio.run(go())
     server.shutdown()

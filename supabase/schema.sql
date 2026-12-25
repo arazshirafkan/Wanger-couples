@@ -29,7 +29,8 @@ alter table public.members
   add column if not exists reminded date,                          -- local day whose reminders were handed out
   add column if not exists handle text,                            -- made-up name in the circles; set once the rules were accepted
   add column if not exists face text,
-  add column if not exists banned boolean not null default false;  -- from the circles
+  add column if not exists banned boolean not null default false,  -- from the circles
+  add column if not exists pilled date;                            -- local day of the last pill reminder
 create unique index if not exists members_handle on public.members(lower(handle));
 create index if not exists members_couple on public.members(couple);
 
@@ -97,13 +98,15 @@ create table if not exists public.hearts(
 create table if not exists public.reports(
   post bigint not null references public.posts on delete cascade, member bigint not null, reason text not null,
   told boolean not null default false, created_at timestamptz not null default now(), primary key(post, member));
+-- The weekly poll. Only totals are ever shown, apart from the partner's own choice.
+create table if not exists public.poll_votes(week date not null, member bigint not null, choice int not null, primary key(week, member));
 create table if not exists public.blocks(member bigint not null, other bigint not null, primary key(member, other));
 
 do $$
 declare t text;
 begin
   foreach t in array array['members','docs','invites','link_codes','tg_pending','outbox','questions_sent','answers','app_config','departures','messages','push_subs',
-    'circles','circle_members','posts','hearts','reports','blocks'] loop
+    'circles','circle_members','posts','hearts','reports','blocks','poll_votes'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
   end loop;
@@ -199,12 +202,19 @@ create or replace function private.wants(p_notify jsonb, p_kind text) returns bo
 language sql immutable set search_path = '' as $$
   select coalesce(p_notify->>'all', 'true') <> 'false' and coalesce(p_notify->>p_kind, 'true') <> 'false' $$;
 
--- Rows that one of the two keeps from the other.
+-- Rows that one of the two keeps from the other. priv: a person's own settings; mood and cycle follow its switches.
 create or replace function private.hidden(d public.docs, p_reader bigint) returns boolean
-language sql immutable set search_path = '' as $$
-  select (d.coll = 'log' and d.author is distinct from p_reader)
-      or (d.coll = 'cycle' and d.id <> p_reader::text and d.data->>'share' is distinct from 'true')
-      or (d.coll = 'events' and d.author is distinct from p_reader and d.data->>'surprise' is not distinct from 'true') $$;
+language sql stable set search_path = '' as $$
+  select case
+    when d.author is not distinct from p_reader then false
+    when d.coll in ('log', 'priv') then true
+    when d.coll = 'events' then d.data->>'surprise' is not distinct from 'true'
+    when d.coll in ('status', 'cycle', 'body') then (d.coll = 'cycle' and d.data->>'share' is distinct from 'true')
+      or exists (select 1 from public.docs v where v.couple = d.couple and v.coll = 'priv' and v.id = d.author::text and not v.deleted
+        and (v.data->>'paused' = 'true' or (d.coll = 'status' and v.data->>'mood' = 'false')))
+    when d.coll = 'quiz' then not exists (select 1 from public.docs v where v.couple = d.couple and v.coll = 'quiz'  -- answer first, then look
+      and v.id = split_part(d.id, '_', 1) || '_' || p_reader and not v.deleted)
+    else false end $$;
 
 -- Queues a message for every way the reader can be reached.
 create or replace function private.tell(p_to public.members, p_from bigint, p_kind text, p_data jsonb) returns void
@@ -304,15 +314,16 @@ language plpgsql stable set search_path = '' as $$
 declare me text := m.id::text; d public.docs; ok boolean;
 begin
   ok := case
-    when p_coll in ('status', 'cycle', 'miss', 'note') then p_id = me
+    when p_coll in ('status', 'cycle', 'miss', 'note', 'priv', 'body', 'place') then p_id = me
+    when p_coll = 'quiz' then p_id in ('know1_' || me, 'know2_' || me, 'love_' || me)
     when p_coll = 'log' then p_id ~ ('^' || me || '_[0-9]{4}-[0-9]{2}-[0-9]{2}$')
     when p_coll = 'meta' then p_id in ('couple', 'u' || me)
     when p_coll = 'streak' then p_id = 'couple'
-    when p_coll in ('events', 'diary', 'photo', 'snap', 'mood', 'act') then p_id ~ '^[A-Za-z0-9_-]{1,64}$'
+    when p_coll in ('events', 'diary', 'photo', 'snap', 'mood', 'act', 'wish', 'letter', 'need') then p_id ~ '^[A-Za-z0-9_-]{1,64}$'
     else false end;
   if ok then
     select * into d from public.docs where couple = m.couple and coll = p_coll and id = p_id;
-    if d.id is not null and ((p_coll in ('diary', 'photo', 'snap') and d.author <> m.id) or private.hidden(d, m.id)) then ok := false; end if;
+    if d.id is not null and ((p_coll in ('diary', 'photo', 'snap', 'letter', 'need') and d.author <> m.id) or private.hidden(d, m.id)) then ok := false; end if;
   end if;
   if ok is not true then raise exception 'forbidden' using errcode = 'PT403'; end if;
 end $$;
@@ -331,10 +342,11 @@ begin
   -- Hidden rows and picture bytes never leave the server here.
   select coalesce(jsonb_agg(jsonb_build_object(
       'coll', d.coll, 'id', d.id, 'u', extract(epoch from d.updated_at) * 1000, 'author', d.author, 'del', d.deleted or h.hidden,
-      'data', case when d.deleted or h.hidden then '{}'::jsonb when d.coll = 'snap' then d.data - 'img' else d.data end)), '[]')
+      'data', case when d.deleted or h.hidden then '{}'::jsonb when d.coll = 'snap' then d.data - 'img'
+        when d.coll = 'letter' and d.author <> m.id then d.data - 'text' else d.data end)), '[]')
     into r
     from public.docs d cross join lateral (select private.hidden(d, m.id) as hidden) h
-    where d.couple = m.couple and d.coll <> 'photo' and (d.coll <> 'log' or d.author = m.id)
+    where d.couple = m.couple and d.coll <> 'photo' and (d.coll not in ('log', 'priv') or d.author = m.id)
       and case when coalesce(p_since, 0) = 0 then not d.deleted and not h.hidden
                else d.updated_at > to_timestamp((p_since - 5000) / 1000) end;
   if p.id is not null then
@@ -347,17 +359,17 @@ begin
     'question', case when p.id is not null then jsonb_build_object('day', q.day, 'q', q.q, 'mine', mine,
       'ready', other is not null, 'theirs', case when mine is not null then other end) end, 'name', m.name, 'email', m.email, 'telegram', m.tg_id is not null,
     'notify', m.notify, 'couple', m.couple, 'now', t, 'docs', r,
-    'partner', case when p.id is not null then jsonb_build_object('id', p.id::text, 'name', private.dname(p.id)) end,
+    'partner', case when p.id is not null then jsonb_build_object('id', p.id::text, 'name', private.dname(p.id), 'tz', p.tz) end,
     'seen', extract(epoch from p.seen_at) * 1000,
     'unread', (select count(*) from public.messages where couple = m.couple and author <> m.id and id > m.read_to and not deleted),
     'push', (select value from public.app_config where key = 'vapid_public'),
     'bot', (select value from public.app_config where key = 'bot_username'));
 end $$;
 
-create or replace function public.app_put(p_init text, p_coll text, p_id text, p_data jsonb)
-returns float8 language plpgsql security definer set search_path = '' as $$
-declare m public.members := private.me(p_init); p public.members := private.partner(m); old public.docs;
-        fresh boolean; ts timestamptz; msg jsonb; pref text := case p_coll when 'note' then 'status' else p_coll end; k text := p_coll;
+create or replace function private.put(m public.members, p_coll text, p_id text, p_data jsonb) returns float8
+language plpgsql set search_path = '' as $$
+declare p public.members := private.partner(m); old public.docs; cur public.docs; fresh boolean; msg jsonb; k text := p_coll;
+        pref text := case when p_coll = 'note' then 'status' when p_coll = 'body' then 'cycle' when p_coll in ('letter', 'quiz', 'wish') then 'duo' else p_coll end;
 begin
   perform private.check_target(m, p_coll, p_id);
   if jsonb_typeof(p_data) is distinct from 'object' then raise exception 'bad_data' using errcode = 'PT400'; end if;
@@ -368,8 +380,13 @@ begin
     raise exception 'too_young' using errcode = 'PT403';
   end if;
   select * into old from public.docs where couple = m.couple and coll = p_coll and id = p_id and not deleted;
-  if old.id is null and p_coll in ('events', 'diary', 'photo', 'mood', 'act', 'snap') then  -- nobody can fill the database
-    perform private.too_many((select count(*) >= case p_coll when 'photo' then 600 when 'snap' then 1000 when 'diary' then 2000 when 'events' then 500 else 100 end
+  if p_coll = 'need' or (p_coll = 'letter' and old.id is not null) then raise exception 'forbidden' using errcode = 'PT403'; end if;  -- sealed is sealed
+  if p_coll = 'letter' and (length(p_data->>'text') between 1 and 6000 and p_data->>'open' ~ '^20[0-9]{2}-[0-9]{2}-[0-9]{2}$'
+      and p_data->>'open' > private.local(m.tz)::date::text) is not true then
+    raise exception 'bad_data' using errcode = 'PT400';
+  end if;
+  if old.id is null and p_coll in ('events', 'diary', 'photo', 'mood', 'act', 'snap', 'wish', 'letter') then  -- nobody can fill the database
+    perform private.too_many((select count(*) >= case p_coll when 'photo' then 600 when 'snap' then 1000 when 'diary' then 2000 when 'events' then 500 when 'wish' then 400 when 'letter' then 200 else 100 end
         or count(*) filter (where updated_at > now() - interval '1 day') >= 80
       from public.docs where couple = m.couple and coll = p_coll and (not deleted or (p_coll = 'snap' and updated_at > now() - interval '1 day'))));
   end if;
@@ -379,15 +396,15 @@ begin
       select jsonb_agg(e order by n) from (
         select e, n from jsonb_array_elements(coalesce(old.data->'hist', '[]') || jsonb_build_array(p_data->'emoji')) with ordinality x(e, n)
         order by n desc limit 5) y),
-      'days', (  -- the mood of each of the last 35 days
+      'days', (  -- the mood of each day, for a little over a year
       select coalesce(jsonb_object_agg(d, v), '{}') from (
         select d, v from jsonb_each(coalesce(old.data->'days', '{}') || case when p_data->>'day' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-          then jsonb_build_object(p_data->>'day', p_data->'label') else '{}' end) x(d, v) order by d desc limit 35) z));
+          then jsonb_build_object(p_data->>'day', p_data->'label') else '{}' end) x(d, v) order by d desc limit 400) z));
   end if;
   insert into public.docs(couple, coll, id, data, author) values (m.couple, p_coll, p_id, p_data, m.id)
     on conflict (couple, coll, id) do update set data = excluded.data, deleted = false,
       author = case when public.docs.deleted then excluded.author else public.docs.author end
-    returning updated_at into ts;
+    returning * into cur;
 
   if p_coll = 'snap' then  -- keep the newest 60
     update public.docs set deleted = true, data = '{}' where couple = m.couple and coll = 'snap' and not deleted
@@ -396,11 +413,18 @@ begin
   elsif p_coll = 'diary' then  -- photos that were taken out of the entry
     delete from public.docs where couple = m.couple and coll = 'photo' and data->>'of' = p_id
       and not coalesce(p_data->'photos', '[]') @> jsonb_build_array(jsonb_build_object('id', id));
+  elsif p_coll = 'priv' then  -- what the partner may see has changed: sync those rows again
+    if (p_data->'paused', p_data->'mood') is distinct from (old.data->'paused', old.data->'mood') then
+      update public.docs set deleted = deleted where couple = m.couple and author = m.id and coll in ('status', 'cycle', 'body');
+      delete from public.outbox where from_id = m.id and kind in ('status', 'cycle', 'body');
+    end if;
+  elsif p_coll = 'quiz' and old.id is null then
+    update public.docs set deleted = deleted where couple = m.couple and coll = 'quiz' and id = split_part(p_id, '_', 1) || '_' || p.id;
   end if;
 
-  if p.id is not null and private.wants(p.notify, pref) then
+  if p.id is not null and private.wants(p.notify, pref) and not private.hidden(cur, p.id) then
     msg := case
-      when p_coll = 'status' then jsonb_build_object('emoji', p_data->'emoji', 'label', p_data->'label', 'act', p_data->'act')
+      when p_coll = 'status' then jsonb_build_object('emoji', p_data->'emoji', 'label', p_data->'label', 'act', p_data->'act', 'say', left(p_data->>'say', 200))
       when p_coll = 'note' and coalesce(p_data->>'text', '') <> '' then jsonb_build_object('text', p_data->'text')
       when p_coll = 'miss' and (m.miss_at is null or m.miss_at < now() - interval '5 minutes') then jsonb_build_object('count', p_data->'count')
       when p_coll = 'snap' and fresh then jsonb_build_object('id', p_id, 'text', p_data->'text')
@@ -408,16 +432,92 @@ begin
       when p_coll = 'cycle' and p_data->>'share' = 'true' and p_data->>'start' > coalesce(old.data->>'start', '')  -- it started now, not long ago
         and p_data->>'start' between to_char(now() - interval '3 days', 'YYYY-MM-DD') and to_char(now() + interval '1 day', 'YYYY-MM-DD') then '{}'::jsonb
       when p_coll = 'events' and fresh and p_id not like 'bday\_%' and p_data->>'surprise' is distinct from 'true'
-        then jsonb_build_object('title', p_data->'title', 'icon', p_data->'icon') end;
+        then jsonb_build_object('title', p_data->'title', 'icon', p_data->'icon')
+      when p_coll = 'body' and p_data->>'day' is distinct from old.data->>'day' and jsonb_typeof(p_data->'sym') = 'array' then jsonb_build_object('sym', p_data->'sym')
+      when p_coll = 'letter' then jsonb_build_object('open', p_data->'open')
+      when p_coll = 'wish' and fresh and p_data->>'kind' = 'shop' then jsonb_build_object('text', p_data->'text') end;
+  elsif p.id is not null and p_coll = 'quiz' and old.id is null and private.wants(p.notify, pref) then
+    msg := '{}';  -- the answers stay hidden, the news does not
   end if;
   if msg is not null then
     if p_coll = 'miss' then update public.members set miss_at = now() where id = m.id; end if;
-    if p_coll in ('status', 'note') then  -- only the latest one matters
+    if p_coll in ('status', 'note', 'body', 'quiz') then  -- only the latest one matters
       delete from public.outbox where to_id = p.id and from_id = m.id and kind = k;
     end if;
     perform private.tell(p, m.id, p_coll, msg);
   end if;
-  return extract(epoch from ts) * 1000;
+  return extract(epoch from cur.updated_at) * 1000;
+end $$;
+create or replace function public.app_put(p_init text, p_coll text, p_id text, p_data jsonb) returns float8
+language sql security definer set search_path = '' as $$ select private.put(private.me(p_init), p_coll, p_id, p_data) $$;
+
+-- One tap: what someone needs right now. The partner answers with one tap too.
+create or replace function private.need(m public.members, p_kind text, p_text text default '') returns void
+language plpgsql set search_path = '' as $$
+declare p public.members := private.partner(m); i text := 'n' || private.code();
+begin
+  if p.id is null then raise exception 'no_partner' using errcode = 'PT409'; end if;
+  if (p_kind in ('sweet','hug','space','listen','gentle','pain','hungry','warm','call','here') or (p_kind = 'own' and length(trim(p_text)) between 1 and 200)) is not true then
+    raise exception 'bad_data' using errcode = 'PT400';
+  end if;
+  perform private.lock_couple(m.couple);
+  perform private.too_many((select count(*) >= 60 from public.docs where couple = m.couple and coll = 'need' and author = m.id and updated_at > now() - interval '1 day'));
+  update public.docs set deleted = true, data = '{}' where couple = m.couple and coll = 'need' and not deleted
+    and id not in (select id from public.docs where couple = m.couple and coll = 'need' and not deleted order by (data->>'ts')::float8 desc limit 99);
+  insert into public.docs(couple, coll, id, author, data) values (m.couple, 'need', i, m.id,
+    jsonb_build_object('k', p_kind, 'text', case when p_kind = 'own' then trim(p_text) else '' end, 'ts', extract(epoch from now()) * 1000));
+  if private.wants(p.notify, 'need') then
+    perform private.tell(p, m.id, 'need', jsonb_build_object('id', i, 'k', p_kind, 'text', case when p_kind = 'own' then trim(p_text) end));
+  end if;
+end $$;
+create or replace function private.need_reply(m public.members, p_id text, p_re text) returns boolean
+language plpgsql set search_path = '' as $$
+declare p public.members := private.partner(m); d public.docs;
+begin
+  if p_re in ('ok','coming','buying','hugs','later') is not true then raise exception 'bad_data' using errcode = 'PT400'; end if;
+  update public.docs set data = data || jsonb_build_object('re', p_re, 'at', extract(epoch from now()) * 1000)
+    where couple = m.couple and coll = 'need' and id = p_id and author <> m.id and not deleted and data->>'re' is null returning * into d;
+  if d.id is null then return false; end if;
+  if private.wants(p.notify, 'need') then perform private.tell(p, m.id, 'needre', jsonb_build_object('k', d.data->'k', 'text', d.data->'text', 're', p_re)); end if;
+  return true;
+end $$;
+create or replace function public.app_need(p_init text, p_kind text, p_text text default '') returns void
+language sql security definer set search_path = '' as $$ select private.need(private.me(p_init), p_kind, p_text) $$;
+create or replace function public.app_need_reply(p_init text, p_id text, p_re text) returns boolean
+language sql security definer set search_path = '' as $$ select private.need_reply(private.me(p_init), p_id, p_re) $$;
+
+-- The text of the partner's letter, once its day has come where the reader is.
+create or replace function public.app_letter(p_init text, p_id text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := private.me(p_init);
+begin
+  return (select data->>'text' from public.docs where couple = m.couple and coll = 'letter' and id = p_id and not deleted
+    and (author = m.id or data->>'open' <= private.local(m.tz)::date::text));
+end $$;
+
+-- The poll of the week: vote with p_choice, then see the totals.
+create or replace function public.app_poll(p_init text, p_choice int default null) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := private.me(p_init); w date := date_trunc('week', now() at time zone 'UTC')::date; mine int; total int;
+begin
+  if p_choice between 0 and 2 then insert into public.poll_votes values (w, m.id, p_choice) on conflict do nothing; end if;
+  select choice into mine from public.poll_votes where week = w and member = m.id;
+  select count(*) into total from public.poll_votes where week = w;
+  return jsonb_build_object('q', (w - date '2000-01-03') / 7 % 6, 'mine', mine,
+    'theirs', case when mine is not null then (select choice from public.poll_votes where week = w and member = (private.partner(m)).id) end,
+    'counts', case when mine is not null and total >= 10 then (  -- fewer would point at somebody
+      select jsonb_agg((select count(*) from public.poll_votes where week = w and choice = c) order by c) from generate_series(0, 2) c) end);
+end $$;
+
+-- Totals of a stretch of days that the app cannot count by itself.
+create or replace function public.app_recap(p_init text, p_from date, p_to date) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := private.me(p_init); z text := coalesce(m.tz, 'UTC');
+begin
+  return jsonb_build_object(
+    'messages', (select count(*) from public.messages where couple = m.couple and not deleted
+      and created_at >= p_from::timestamp at time zone z and created_at < (p_to + 1)::timestamp at time zone z),
+    'answers', (select count(*) from (select day from public.answers where couple = m.couple and day between p_from and p_to group by day having count(*) = 2) x));
 end $$;
 
 create or replace function public.app_delete(p_init text, p_coll text, p_id text)
@@ -543,7 +643,7 @@ begin
   select * into m from public.members where id = m.id;
   p := private.partner(m);
   if p.id is null then return; end if;
-  delete from public.docs where couple = m.couple and (deleted or (coll in ('meta', 'streak') and id = 'couple'));
+  delete from public.docs where couple = m.couple and (deleted or (coll in ('meta', 'streak') and id = 'couple') or coll in ('need', 'letter', 'quiz'));
   delete from public.messages where couple = m.couple;
   delete from public.answers where couple = m.couple;
   delete from public.questions_sent where couple = m.couple;
@@ -577,6 +677,7 @@ begin
   perform private.lock_couple(m.couple);
   delete from public.members where id = m.id;
   delete from public.answers where member = m.id;
+  delete from public.poll_votes where member = m.id;
   delete from public.circles where owner = m.id;
   delete from public.posts where author = m.id;
   delete from public.circle_members where member = m.id;
@@ -948,6 +1049,40 @@ begin
   return r;
 end $$;
 
+-- Daily pill reminders that are due at the person's own time.
+create or replace function public.bot_pills() returns jsonb
+language sql security definer set search_path = '' as $$
+  with due as (
+    update public.members m set pilled = private.local(m.tz)::date from public.docs d
+    where d.couple = m.couple and d.coll = 'priv' and d.id = m.id::text and not d.deleted and d.data->'pill'->>'time' ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+      and m.pilled is distinct from private.local(m.tz)::date and d.data->'pill'->>'taken' is distinct from private.local(m.tz)::date::text
+      and private.local(m.tz)::time between (d.data->'pill'->>'time')::time and (d.data->'pill'->>'time')::time + least(interval '1 hour', '23:59:59'::time - (d.data->'pill'->>'time')::time)
+    returning m.*)
+  select coalesce(jsonb_agg(jsonb_build_object('tg_id', tg_id, 'lang', lang, 'subs', private.subs(id))), '[]') from due where coalesce(notify->>'all', 'true') <> 'false' $$;
+
+-- What the buttons in Telegram do. status: done | none (no account) | partner (not connected) | gone | limit
+create or replace function public.bot_act(p_tg bigint, p_kind text, p_a text default '', p_b text default '') returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare m public.members; d jsonb; day text; st text := 'done'; ms float8 := extract(epoch from now()) * 1000;
+begin
+  select * into m from public.members where tg_id = p_tg;
+  if not found then return '{"status":"none"}'; end if;
+  day := private.local(m.tz)::date;
+  if p_kind in ('miss', 'need', 're') and (private.partner(m)).id is null then st := 'partner';
+  elsif p_kind = 'mood' then
+    perform private.put(m, 'status', m.id::text, jsonb_build_object('emoji', left(p_a, 16), 'label', left(p_b, 24), 'act', '', 'day', day, 'ts', ms));
+  elsif p_kind = 'miss' then
+    select data into d from public.docs where couple = m.couple and coll = 'miss' and id = m.id::text and not deleted;
+    perform private.put(m, 'miss', m.id::text, jsonb_build_object('count', case when d->>'day' = day then (d->>'count')::int else 0 end + 1, 'day', day, 'ts', ms));
+  elsif p_kind = 'need' then perform private.need(m, p_a);
+  elsif p_kind = 're' then if not private.need_reply(m, p_a, p_b) then st := 'gone'; end if;
+  elsif p_kind = 'pill' then
+    update public.docs set data = jsonb_set(data, '{pill,taken}', to_jsonb(day)) where couple = m.couple and coll = 'priv' and id = m.id::text and not deleted and data ? 'pill';
+  else st := 'gone'; end if;
+  return jsonb_build_object('status', st, 'lang', m.lang);
+exception when sqlstate 'PT429' then return jsonb_build_object('status', 'limit', 'lang', m.lang);
+end $$;
+
 create or replace function public.bot_answer(p_tg bigint, p_text text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare m public.members;
@@ -969,12 +1104,23 @@ begin
   select array_agg(id) into who from due;
   if who is null then return null; end if;
   return (
-    select coalesce(jsonb_agg(jsonb_build_object('coll', d.coll, 'id', d.id, 'data', d.data, 'tg_id', m.tg_id, 'lang', m.lang, 'day', m.reminded,
+    select coalesce(jsonb_agg(jsonb_build_object('coll', d.coll, 'id', d.id, 'data', d.data - 'text', 'tg_id', m.tg_id, 'lang', m.lang, 'day', m.reminded,
       'subs', private.subs(m.id), 'own', d.coll = 'cycle' and d.id = m.id::text,
-      'owner', case when d.coll = 'cycle' then private.dname(d.author) when d.id = 'bday_' || d.author then private.dname(d.author) end)), '[]')
+      'owner', case when d.coll = 'cycle' then private.dname(d.author) when d.id = 'bday_' || d.author or d.coll = 'letter' then private.dname(d.author) end)), '[]')
     from public.docs d join public.members m using (couple)
     where m.id = any(who) and not d.deleted and (m.tg_id is not null or exists (select 1 from public.push_subs where member = m.id)) and not private.hidden(d, m.id)
-      and ((d.coll = 'events' and private.wants(m.notify, 'reminder')) or (d.coll = 'cycle' and private.wants(m.notify, 'cycle'))));
+      and ((d.coll = 'events' and private.wants(m.notify, 'reminder'))
+        or (d.coll = 'cycle' and private.wants(m.notify, 'cycle') and (d.id = m.id::text or m.notify->>'morning' is distinct from 'true'))
+        or (d.coll = 'letter' and d.author <> m.id and d.data->>'open' = m.reminded::text and private.wants(m.notify, 'duo')))) || (
+    -- once a month the recap, and for those who asked for it the partner's day in one message
+    select coalesce(jsonb_agg(jsonb_build_object('coll', x.kind, 'id', '', 'tg_id', m.tg_id, 'lang', m.lang, 'day', m.reminded, 'subs', private.subs(m.id), 'own', false,
+      'owner', private.dname(p.id), 'data', case when x.kind = 'month' then '{}' else jsonb_strip_nulls(jsonb_build_object(
+        'cycle', (select d.data from public.docs d where d.couple = m.couple and d.coll = 'cycle' and d.id = p.id::text and not d.deleted and not private.hidden(d, m.id)),
+        'mood', (select d.data - 'days' - 'hist' from public.docs d where d.couple = m.couple and d.coll = 'status' and d.id = p.id::text and not d.deleted and not private.hidden(d, m.id) and d.updated_at > now() - interval '18 hours'),
+        'sym', (select d.data->'sym' from public.docs d where d.couple = m.couple and d.coll = 'body' and d.id = p.id::text and not d.deleted and not private.hidden(d, m.id) and d.updated_at > now() - interval '18 hours'))) end)), '[]')
+    from public.members m join public.members p on p.couple = m.couple and p.id <> m.id cross join (values ('month'), ('morning')) x(kind)
+    where m.id = any(who) and case x.kind when 'month' then extract(day from m.reminded) = 1 and private.wants(m.notify, 'duo')
+      else m.notify->>'morning' = 'true' and private.wants(m.notify, 'morning') end);
 end $$;
 
 -- Reported posts for the moderator, each new report once.

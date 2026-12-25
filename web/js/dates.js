@@ -59,16 +59,25 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 /** Cycle estimate from the last period. Ovulation is counted back from the next one.
  *  late: days since the expected start; null while the period is not due (or was probably just not logged). */
 export function cyclePhase(c, now = today()) {
-  const len = clamp(Math.trunc(+c.len) || 28, 21, 45), gap = daysBetween(c.start, now), day = ((gap % len) + len) % len + 1, ov = len - 14;
+  const tested = c.lh ? daysBetween(c.start, c.lh) : 0;  // ovulation is a day after the positive test
+  const len = clamp(tested >= 5 && tested <= 40 ? tested + 16 : Math.trunc(+c.len) || 28, 21, 45), gap = daysBetween(c.start, now), day = ((gap % len) + len) % len + 1, ov = len - 14;
   const per = c.end && gap >= 0 && gap < len ? clamp(daysBetween(c.start, c.end) + 1, 1, 10) : clamp(Math.trunc(+c.per) || 5, 2, 10);
   const key = day <= per ? "period" : day < ov ? "follicular" : day <= ov + 2 ? "ovulation" : day <= len - 5 ? "luteal" : "pms";
   return { day, len, per, key, late: gap >= len && gap <= len + 14 ? gap - len : null };
 }
+/** The six fertile days that belong to the cycle of a day: [first, last]. */
+export function fertile(c, now = today()) {
+  const x = cyclePhase(c, now), first = addDays(now, 1 - (x.late === null ? x.day : 1));
+  return [addDays(first, x.len - 14 - 6), addDays(first, x.len - 14 - 1)];
+}
+/** The week of a pregnancy that is running (1 to 43), counted back from the due date: 40 weeks. */
+export const pregnancyWeek = (due, now = today()) => clamp(Math.floor((280 - daysBetween(now, due)) / 7) + 1, 1, 43);
 /** The phase of any day, from the logged periods where there are some: {key, logged} or null when unknown. */
 export function phaseOn(c, day, now = today()) {
   const i = c.periods.findLastIndex(p => p.s <= day), p = c.periods[i], next = c.periods[i + 1];
   if (!p) return null;
   if (!next) {
+    if (c.mode === "preg") return null;
     const { late, len } = cyclePhase(c, now);
     if (late && day >= addDays(c.start, len)) return day < now ? null : { ...cyclePhase({ ...c, start: now, end: null }, day), logged: false };
     const x = cyclePhase(c, day);
@@ -84,11 +93,11 @@ export function cycleStats(periods, base) {
   const pers = periods.filter(p => p.e).map(p => daysBetween(p.s, p.e) + 1).slice(-6);
   return { len: avg(lens, base.len), per: avg(pers, base.per), lens, pers, spread: lens.length > 1 ? Math.max(...lens) - Math.min(...lens) : null };
 }
-/** The stored row for a list of periods {s: first day, e: last day or null}, oldest first. */
-export function cycleRow(periods, base, share) {
+/** The stored row for a list of periods {s: first day, e: last day or null}, oldest first. more: mode, due and lh, where they are set. */
+export function cycleRow(periods, base, share, more = {}) {
   periods = [...periods].sort((a, b) => a.s < b.s ? -1 : 1).slice(-36);
   const last = periods.at(-1), { len, per } = cycleStats(periods, base);
-  return { start: last.s, end: last.e || null, len, per, base, share, periods };
+  return { start: last.s, end: last.e || null, len, per, base, share, periods, ...more };
 }
 /** Logs a first day. A period that began less than two weeks from it is the same one, so it is moved. */
 export function startPeriod(periods, day) {

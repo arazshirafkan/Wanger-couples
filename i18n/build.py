@@ -7,6 +7,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 NAMES = "English|فارسی|العربية|Türkçe|Español|Français|Deutsch|Русский|Português|हिन्दी|中文|日本語|한국어".split("|")
+PHASES = ["period", "follicular", "ovulation", "luteal", "pms"]
 LANGS = "en fa ar tr es fr de ru pt hi zh ja ko".split()
 
 
@@ -46,13 +47,14 @@ def outputs():
                 raise SystemExit(f"{lang}: bad text for {k}")
         bot = {k[2:]: t[k] for k in keys if k.startswith("b_")}
         bot |= {"menu": t["app"], "bday": t["bdayOf"], "questions": [t[k] for k in keys if re.fullmatch(r"q\d+", k)],
-                "labels": {k: t[k] for k in labels}}
+                "labels": {k: t[k] for k in labels + [k for k in keys if re.match(r"(k|kt|a|y|z)_", k) or k.endswith("Help")] + PHASES}}
+        bot |= {k: t[k] for k in ("share", "missT", "needT", "pickMood", "needPartner", "pillNow", "weekOf", "tooMany", "dayOf")}
         if re.search(r'[<>&"]', "".join(t.values())):
             raise SystemExit(f"{lang}: the web app puts texts into HTML, so < > & and straight double quotes are not allowed")
         web = {k: t[k] for k in keys if not k.startswith("b_")}
         for name, data in (("web", web), ("bot", bot)):
             out[ROOT / name / "lang" / f"{lang}.json"] = json.dumps(data, ensure_ascii=False, indent=0) + "\n"
-    out[ROOT / "web/privacy.html"] = legal(src, "privacy", lambda t: t["privacyText"] + "\n\n" + t["privacyMore"] + "\n\n" + t["privacyCircle"])
+    out[ROOT / "web/privacy.html"] = legal(src, "privacy", lambda t: t["privacyText"] + "\n\n" + t["privacyMore"] + "\n\n" + t["privacyCircle"] + "\n\n" + t["privacyDuo"])
     out[ROOT / "web/terms.html"] = legal(src, "terms", lambda t: t["termsText"] + "\n\n" + t["termsAge"])
     return out
 

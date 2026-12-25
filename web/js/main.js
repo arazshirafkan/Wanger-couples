@@ -7,6 +7,8 @@ import { browserPage, languagePage, loginView } from "./login.js";
 import { onboard } from "./onboarding.js";
 import { missOverlay, openPage, render, wire } from "./screens.js";
 import { chatOpen } from "./chat.js";
+import { gate, watchLock } from "./lock.js";
+import { clocks } from "./duo.js";
 import { keepPush } from "./push.js";
 import { $, applyPrefs, errorText, initBack, installable, tg, toast } from "./ui.js";
 
@@ -85,7 +87,8 @@ async function boot(tgUser) {
   applyPrefs(); initBack(); installable();
   const changed = () => { if (live) { render(); missOverlay(); } };
 
-  if (init) { start(init, changed); wire(); return boot(tgUser || {}); }
+  watchLock(); setInterval(clocks, 15000);
+  if (init) { start(init, changed); wire(); await gate(); return boot(tgUser || {}); }
   if (q.has("demo")) { await startDemo(changed); wire(); if (!q.has("lang")) await languagePage(); await loginView(); return boot(); }
 
   // In a browser: the installable web app, or the page that Telegram opened for Google sign-in.
@@ -96,6 +99,7 @@ async function boot(tgUser) {
   if (location.search) history.replaceState(null, "", location.pathname);
   navigator.serviceWorker?.register("sw.js").catch(() => {});  // opens without a connection and can be installed
   start("", changed); wire();
+  if (signedIn()) await gate();
   if (back === false) toast(t("googleFail"));
   if (sessionStorage.getItem("tg")) return browserPage();
   if (!signedIn()) { if (!prefs.chosen) await languagePage(); await loginView(); }

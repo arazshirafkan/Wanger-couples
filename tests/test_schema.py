@@ -1,4 +1,6 @@
+import re
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
 
 import psycopg
 import pytest
@@ -49,7 +51,7 @@ def test_telegram_identity_is_verified(rpc, pair):
 
 
 def test_public_roles_reach_nothing_else(rpc, url, people):
-    tables = "docs members invites link_codes tg_pending outbox answers questions_sent app_config departures messages push_subs circles circle_members posts hearts reports blocks".split()
+    tables = "docs members invites link_codes tg_pending outbox answers questions_sent app_config departures messages push_subs circles circle_members posts hearts reports blocks poll_votes".split()
     with psycopg.connect(url) as c:
         assert {r[0] for r in c.execute("select tablename from pg_tables where schemaname = 'public'")} == set(tables)
     for role in ("anon", "authenticated"):
@@ -83,7 +85,7 @@ def test_invite_opened_before_signing_in(rpc, people):
     assert rpc("bot_start", p_tg=2, p_code=rpc("app_invite", uid=a)) == {"status": "login"}
     r = rpc("bot_link", p_tg=2, p_code=rpc("app_link", uid=b)["code"], p_lang="de")
     assert r["status"] == "joined" and r["partner_name"] == "Ali" and r["lang"] == "de"
-    assert rpc("app_load", uid=a)["partner"] == {"id": people[1][1], "name": "Sara"}
+    assert rpc("app_load", uid=a)["partner"] == {"id": people[1][1], "name": "Sara", "tz": None}
 
 
 def test_pairing(rpc, url, people):
@@ -99,7 +101,7 @@ def test_pairing(rpc, url, people):
     assert rpc("app_join", uid=b, p_code=f" {code.lower()} ") == "joined"
     d = docs(rpc, a)
     assert ("meta", "u" + b_id) in d and ("events", "e1") in d and d["meta", "couple"]["data"]["since"] == "2021-01-01"
-    assert rpc("app_load", uid=a)["partner"] == {"id": b_id, "name": "Sahar"}
+    assert rpc("app_load", uid=a)["partner"] == {"id": b_id, "name": "Sahar", "tz": None}
     assert rpc("app_join", uid=c, p_code=code) == "invalid" and docs(rpc, c) == {}     # single use
     assert rpc("app_join", uid=a, p_code="zzz") == "paired"
     fails("already_paired", rpc, "app_invite", uid=a)
@@ -523,10 +525,10 @@ def test_symptoms_stay_private(rpc, pair):
 def test_mood_of_each_day(rpc, pair):
     (a, a_id), (b, _) = pair
     put(rpc, a, "status", a_id, emoji="1", label="sad")                 # an old app sends no day
-    for i in range(1, 41):
-        put(rpc, a, "status", a_id, emoji="1", label="happy", day=f"2026-{1 + (i - 1) // 28:02}-{1 + (i - 1) % 28:02}")
+    for i in range(405):
+        put(rpc, a, "status", a_id, emoji="1", label="happy", day=str(date(2025, 1, 1) + timedelta(days=i)))
     days = docs(rpc, b)["status", a_id]["data"]["days"]
-    assert len(days) == 35 and days["2026-02-12"] == "happy" and "2026-01-05" not in days
+    assert len(days) == 400 and days["2026-02-09"] == "happy" and "2025-01-05" not in days
 
 
 def test_unpair(rpc, pair):
@@ -544,3 +546,143 @@ def test_unpair(rpc, pair):
     rpc("app_unpair", uid=a)                                            # nothing left to do
     assert rpc("app_join", uid=b, p_code=rpc("app_invite", uid=a)) == "joined"
     assert {("diary", "d1"), ("diary", "d2")} <= set(docs(rpc, a))
+
+
+def kinds(rpc, tg):
+    """What waits for one Telegram user; empties the queue."""
+    rows = rpc("bot_outbox")
+    for r in rows:
+        rpc("bot_ack", p_id=r["id"])
+    return [(r["kind"], r["data"]) for r in rows if r["tg_id"] == tg]
+
+
+def test_quick_needs(rpc, pair):
+    (a, a_id), (b, _) = pair
+    kinds(rpc, 2)
+    rpc("app_need", uid=a, p_kind="hug")
+    [(kind, d)] = kinds(rpc, 2)
+    assert kind == "need" and d["k"] == "hug"
+    assert rpc("app_need_reply", uid=a, p_id=d["id"], p_re="ok") is False     # not one's own
+    fails("bad_data", rpc, "app_need_reply", uid=b, p_id=d["id"], p_re="no")
+    assert rpc("app_need_reply", uid=b, p_id=d["id"], p_re="coming") is True
+    assert rpc("app_need_reply", uid=b, p_id=d["id"], p_re="ok") is False     # answered already
+    assert docs(rpc, a)["need", d["id"]]["data"]["re"] == "coming"
+    assert kinds(rpc, 1) == [("needre", {"k": "hug", "text": "", "re": "coming"})]
+    fails("bad_data", rpc, "app_need", uid=a, p_kind="own", p_text=" ")
+    fails("bad_data", rpc, "app_need", uid=a, p_kind="money")
+    fails("forbidden", put, rpc, a, "need", d["id"], k="hug")                 # only through its own function
+    fails("forbidden", rpc, "app_delete", uid=b, p_coll="need", p_id=d["id"])
+    rpc("app_delete", uid=a, p_coll="need", p_id=d["id"])
+    fails("too_many", lambda: [rpc("app_need", uid=a, p_kind="warm") for _ in range(61)])
+
+
+def test_nobody_to_ask(rpc, people):
+    fails("no_partner", rpc, "app_need", uid=people[0][0], p_kind="hug")
+
+
+def test_pause_and_choose_what_is_shared(rpc, pair):
+    (a, a_id), (b, _) = pair
+    put(rpc, a, "status", a_id, emoji="1", label="sad")
+    put(rpc, a, "cycle", a_id, start="2026-01-01", share=True)
+    put(rpc, a, "body", a_id, day="2026-01-01", sym=["y_cramps"])
+    three = {("status", a_id), ("cycle", a_id), ("body", a_id)}
+    assert three <= set(docs(rpc, b))
+    now = rpc("app_load", uid=b)["now"]
+    put(rpc, a, "priv", a_id, mood=False)
+    assert three - set(docs(rpc, b)) == {("status", a_id)} and ("priv", a_id) not in docs(rpc, b, now)
+    kinds(rpc, 2)
+    put(rpc, a, "priv", a_id, paused=True)
+    assert not three & set(docs(rpc, b)) and three <= set(docs(rpc, a))
+    gone = docs(rpc, b, now)
+    assert all(gone[k]["del"] and gone[k]["data"] == {} for k in three)       # an open app forgets them too
+    put(rpc, a, "status", a_id, emoji="2", label="happy")
+    put(rpc, a, "body", a_id, day="2026-01-02", sym=["y_head"])
+    assert kinds(rpc, 2) == []                                                # and nothing is announced
+    put(rpc, a, "priv", a_id)
+    assert three <= set(docs(rpc, b, now))
+    fails("forbidden", put, rpc, b, "priv", a_id)
+
+
+def test_letters_stay_sealed(rpc, url, pair):
+    (a, _), (b, _) = pair
+    day, before = str(date.today() + timedelta(days=30)), str(date.today() - timedelta(days=2))
+    fails("bad_data", put, rpc, a, "letter", "l0", text="hi", open=before)
+    fails("bad_data", put, rpc, a, "letter", "l0", text="", open=day)
+    put(rpc, a, "letter", "l1", text="secret", open=day)
+    fails("forbidden", put, rpc, a, "letter", "l1", text="other", open=day)
+    fails("forbidden", rpc, "app_delete", uid=b, p_coll="letter", p_id="l1")
+    row = docs(rpc, b)["letter", "l1"]["data"]
+    assert row == {"open": day} and rpc("app_letter", uid=b, p_id="l1") is None and rpc("app_letter", uid=a, p_id="l1") == "secret"
+    with psycopg.connect(url, autocommit=True) as c:
+        c.execute("update docs set data = data || jsonb_build_object('open', (now() at time zone 'UTC')::date::text) where coll = 'letter'")
+    assert docs(rpc, b)["letter", "l1"]["data"].keys() == {"open"} and rpc("app_letter", uid=b, p_id="l1") == "secret"
+    due = [r for r in reminders(rpc, url) if r["coll"] == "letter"]
+    assert [r["tg_id"] for r in due] == [2] and "secret" not in str(due) and due[0]["owner"] == "Ali"
+
+
+def test_quiz_answers_are_hidden_until_both_have_played(rpc, pair):
+    (a, a_id), (b, b_id) = pair
+    kinds(rpc, 2)
+    put(rpc, a, "quiz", f"know1_{a_id}", a=[0], g=[1])
+    assert kinds(rpc, 2) == [("quiz", {})] and ("quiz", f"know1_{a_id}") not in docs(rpc, b)
+    now = rpc("app_load", uid=b)["now"] + 5001
+    put(rpc, b, "quiz", f"love_{b_id}", a=[0])
+    assert ("quiz", f"know1_{a_id}") not in docs(rpc, b)                      # another quiz opens nothing
+    put(rpc, b, "quiz", f"know1_{b_id}", a=[1], g=[0])
+    assert docs(rpc, b, now)["quiz", f"know1_{a_id}"]["data"] == {"a": [0], "g": [1]} and ("quiz", f"know1_{b_id}") in docs(rpc, a)
+    fails("forbidden", put, rpc, a, "quiz", f"know1_{b_id}", a=[1])
+
+
+def test_weekly_poll(rpc, url, pair):
+    (a, _), (b, _) = pair
+    r = rpc("app_poll", uid=a)
+    assert r["mine"] is None and r["counts"] is None and 0 <= r["q"] < 6
+    rpc("app_poll", uid=b, p_choice=2)
+    assert rpc("app_poll", uid=a)["theirs"] is None
+    assert rpc("app_poll", uid=a, p_choice=1) | {"q": 0} == {"q": 0, "mine": 1, "theirs": 2, "counts": None}
+    assert rpc("app_poll", uid=a, p_choice=0)["mine"] == 1                    # one vote a week
+    with psycopg.connect(url, autocommit=True) as c:
+        c.execute("insert into poll_votes select date_trunc('week', now() at time zone 'UTC')::date, -i, 0 from generate_series(1, 8) i")
+    assert rpc("app_poll", uid=a)["counts"] == [8, 1, 1]
+
+
+def test_recap_counts(rpc, pair):
+    (a, _), (b, _) = pair
+    say(rpc, a, "k1")
+    rpc("app_answer", uid=a, p_text="x")
+    d = {"p_from": str(date.today() - timedelta(days=2)), "p_to": str(date.today() + timedelta(days=1))}
+    assert rpc("app_recap", uid=b, **d) == {"messages": 1, "answers": 0}
+    rpc("app_answer", uid=b, p_text="y")
+    assert rpc("app_recap", uid=b, **d) == {"messages": 1, "answers": 1}
+    assert rpc("app_recap", uid=b, p_from="2020-01-01", p_to="2020-02-01") == {"messages": 0, "answers": 0}
+
+
+def test_pill_and_morning(rpc, url, pair):
+    (a, a_id), (b, _) = pair
+    with psycopg.connect(url, autocommit=True) as c:
+        put(rpc, a, "priv", a_id, pill={"time": c.execute("select to_char(greatest(now() at time zone 'UTC' - interval '5 minutes', date_trunc('day', now() at time zone 'UTC')), 'HH24:MI')").fetchone()[0]})
+    assert [r["tg_id"] for r in rpc("bot_pills")] == [1] and rpc("bot_pills") == []
+    assert rpc("bot_act", p_tg=1, p_kind="pill")["status"] == "done"
+    assert re.fullmatch(r"\d{4}-\d\d-\d\d", docs(rpc, a)["priv", a_id]["data"]["pill"]["taken"])
+    assert not [r for r in reminders(rpc, url) if r["coll"] == "morning"]     # only for those who ask for it
+    rpc("app_notify", uid=b, p_notify={"morning": True})
+    put(rpc, a, "status", a_id, emoji="1", label="sad")
+    put(rpc, a, "cycle", a_id, start="2026-01-01", share=False)
+    [r] = [r for r in reminders(rpc, url) if r["coll"] == "morning"]
+    assert r["tg_id"] == 2 and r["owner"] == "Ali" and r["data"]["mood"]["label"] == "sad" and "cycle" not in r["data"]
+
+
+def test_telegram_buttons(rpc, pair, people):
+    (a, a_id), (b, _) = pair
+    kinds(rpc, 2)
+    assert rpc("bot_act", p_tg=1, p_kind="mood", p_a="😊", p_b="happy") == {"status": "done", "lang": "en"}
+    assert rpc("bot_act", p_tg=1, p_kind="miss")["status"] == rpc("bot_act", p_tg=1, p_kind="miss")["status"] == "done"
+    rpc("bot_act", p_tg=1, p_kind="need", p_a="space")
+    q = dict(kinds(rpc, 2))
+    assert set(q) == {"status", "miss", "need"} and docs(rpc, a)["miss", a_id]["data"]["count"] == 2
+    assert rpc("bot_act", p_tg=2, p_kind="re", p_a=q["need"]["id"], p_b="ok")["status"] == "done"
+    assert rpc("bot_act", p_tg=2, p_kind="re", p_a=q["need"]["id"], p_b="ok")["status"] == "gone"
+    assert rpc("bot_act", p_tg=9, p_kind="miss")["status"] == "none"
+    rpc("app_unpair", uid=a)
+    assert rpc("bot_act", p_tg=1, p_kind="need", p_a="hug")["status"] == "partner"
+    assert not [k for k in docs(rpc, a) if k[0] == "need"]

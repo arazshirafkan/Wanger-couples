@@ -8,7 +8,7 @@ import { cycleSheet } from "./cycle.js";
 
 const app = () => $("#app");
 /** key: "privacy" | "terms" */
-export const textSheet = key => sheet(t(key), `<p class="pre">${esc(t(key + "Text"))}${(key === "privacy" ? ["privacyMore", "privacyCircle"] : ["termsAge"]).map(k => "\n\n" + esc(t(k))).join("")}</p>`);
+export const textSheet = key => sheet(t(key), `<p class="pre">${esc(t(key + "Text"))}${(key === "privacy" ? ["privacyMore", "privacyCircle", "privacyDuo"] : ["termsAge"]).map(k => "\n\n" + esc(t(k))).join("")}</p>`);
 const sourceName = s => s[2].startsWith("s_") ? t(s[2]) : s[2];
 
 /** First run after sign-in: six short steps → terms → tour. Resolves when everything is saved. */

@@ -54,9 +54,10 @@ export function noteSheet() {
   });
 }
 
-export function eventSheet(id) {
+/** title, plan: what a new event starts with */
+export function eventSheet(id, title = "", plan = "") {
   const e = id ? one("events", id) : null, bday = id?.startsWith("bday_"), own = !e || e.author === store.me;
-  const s = sheet(e ? t("edit") : t("newEvent"), `${bday ? "" : `<input id="ti" maxlength="80" dir="auto" aria-label="${t("evTitle")}" placeholder="${t("evTitle")}" value="${esc(e?.title)}"><textarea id="pl" class="short" maxlength="500" dir="auto" aria-label="${t("evPlan")}" placeholder="${t("evPlan")}">${esc(e?.plan)}</textarea>`}<div class="lbl">${t("date")}</div><div id="dp"></div><div class="lbl">${t("icon")}</div><div class="chips" id="ic">${EVENT_ICONS.map(i => opt(i, i, i === (e?.icon || "❤️"))).join("")}</div>${bday ? "" : toggle("yr", t("yearly"), e && e.repeat !== "none")}${bday || !own ? "" : toggle("su", `🤫 ${t("surprise")}`, e?.surprise, "", t("surpriseS"))}`, async s => {
+  const s = sheet(e ? t("edit") : t("newEvent"), `${bday ? "" : `<input id="ti" maxlength="80" dir="auto" aria-label="${t("evTitle")}" placeholder="${t("evTitle")}" value="${esc(e?.title || title)}"><textarea id="pl" class="short" maxlength="500" dir="auto" aria-label="${t("evPlan")}" placeholder="${t("evPlan")}">${esc(e?.plan || plan)}</textarea>`}<div class="lbl">${t("date")}</div><div id="dp"></div><div class="lbl">${t("icon")}</div><div class="chips" id="ic">${EVENT_ICONS.map(i => opt(i, i, i === (e?.icon || "❤️"))).join("")}</div>${bday ? "" : toggle("yr", t("yearly"), e && e.repeat !== "none")}${bday || !own ? "" : toggle("su", `🤫 ${t("surprise")}`, e?.surprise, "", t("surpriseS"))}`, async s => {
     const title = bday ? "" : $("#ti", s).value.trim(), repeat = bday || $("#yr", s).checked ? "year" : "none", surprise = !!$("#su", s)?.checked;
     if (!bday && !title) return need("needTitle");
     if (repeat === "none" && dp.value < today() && dp.value !== e?.date) return need("pastOnce");
@@ -148,7 +149,7 @@ export function sinceSheet() {
   const c = one("meta", "couple");
   const s = sheet(t("since"), `<p class="mute">${t("sinceS")}</p><div id="dp"></div>`, async () => {
     if (dp.value > today()) return need("sinceFuture");
-    return attempt(() => put("meta", "couple", { since: dp.value }), t("saved"));
+    return attempt(() => put("meta", "couple", { since: dp.value, ...(c?.meet && { meet: c.meet }) }), t("saved"));
   });
   const dp = datePicker($("#dp", s), { value: c?.since || today(), from: -70, to: 0 });
 }

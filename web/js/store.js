@@ -102,6 +102,12 @@ export const saveZone = tz => rpc("app_tz", { p_tz: tz });
 export const exportData = () => rpc("app_export", {});
 export async function answer(text) { await rpc("app_answer", { p_text: text }); await load(); }
 export const answers = () => rpc("app_answers", {});
+/** Both throw ApiError; the rows arrive with the next load. */
+export async function need(kind, text = "") { await rpc("app_need", { p_kind: kind, p_text: text }); await load(); }
+export async function needReply(id, re) { await rpc("app_need_reply", { p_id: id, p_re: re }); await load(); }
+export const letterText = id => rpc("app_letter", { p_id: id });
+export const poll = (choice = null) => rpc("app_poll", { p_choice: choice });
+export const recap = (from, to) => rpc("app_recap", { p_from: from, p_to: to });
 /** The women's circles; name: the function without its app_ prefix. */
 export const circle = (name, args = {}) => rpc("app_" + name, args);
 export async function unpair() { await rpc("app_unpair", {}); if (!store.demo) await load(); }

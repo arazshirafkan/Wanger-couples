@@ -66,6 +66,8 @@ def cycle_phase(cycle: dict, today: dt.date):
     """(day of cycle, length, phase key). Ovulation is counted back from the next period."""
     length = min(45, max(21, int(cycle.get("len") or 28)))
     start = dt.date.fromisoformat(cycle["start"])
+    if cycle.get("lh") and 5 <= (tested := (dt.date.fromisoformat(cycle["lh"]) - start).days) <= 40:  # ovulation is a day after the positive test
+        length = min(45, max(21, tested + 16))
     gap = (today - start).days
     day = gap % length + 1
     ov = length - 14
@@ -78,8 +80,15 @@ def cycle_phase(cycle: dict, today: dt.date):
 
 
 def phase_starts_today(cycle: dict, today: dt.date):
-    """What is worth a message today: "ovulation", "pms", "near" (two days before the period) or "period" (expected today)."""
+    """What is worth a message today: "ovulation", "pms" (from tomorrow), "near" (two days before the period) or "period" (expected today)."""
+    if cycle.get("mode") == "preg":
+        return None
     day, length, _ = cycle_phase(cycle, today)
     if day == 1 and today <= dt.date.fromisoformat(cycle["start"]):
         return None  # logged by hand: the partner has been told already
-    return {length - 14: "ovulation", length - 4: "pms", length - 1: "near", 1: "period"}.get(day)
+    return {length - 14: "ovulation", length - 5: "pms", length - 1: "near", 1: "period"}.get(day)
+
+
+def pregnancy_week(due: str, today: dt.date):
+    """The week that is running (1 to 43), counted back from the due date: 40 weeks."""
+    return min(43, max(1, (280 - (dt.date.fromisoformat(due) - today).days) // 7 + 1))

@@ -25,5 +25,13 @@ export const REASONS = [["breakup", "rBreakup"], ["pause", "rPause"], ["switch",
 export const EVENT_ICONS = ["❤️", "🎂", "💍", "🌹", "🎁", "✈️", "🎉", "🍽️", "🎬", "🏖️", "🎓", "🏠", "🍷", "💼", "🏋️", "✨"];
 export const PICK_EMOJI = ["😀", "😇", "🤠", "🤓", "🫠", "🤯", "👻", "🐱", "🐻", "🐣", "🌈", "🔥", "⚡", "🌙", "🎨", "🎸", "⚽", "🏖️", "🧩", "🍰", "🧋", "🚗", "💃", "🌸"];
 export const FLOWS = [["f_spot", "·"], ["f_light", "💧"], ["f_med", "💧💧"], ["f_heavy", "💧💧💧"]];
-export const SYMPTOMS = [["y_cramps", "😖"], ["y_head", "🤕"], ["y_back", "🦴"], ["y_bloat", "🎈"], ["y_breast", "🌡️"], ["y_acne", "🔴"], ["y_tired", "🥱"], ["y_crave", "🍫"], ["y_sleep", "🌙"], ["y_nausea", "🤢"]];
+export const SYMPTOMS = [["y_cramps", "😖"], ["y_head", "🤕"], ["y_back", "🦴"], ["y_bloat", "🎈"], ["y_breast", "🌡️"], ["y_acne", "🔴"], ["y_tired", "🥱"], ["y_crave", "🍫"], ["y_sleep", "🌙"], ["y_nausea", "🤢"],
+  ["y_sensitive", "🫧"], ["y_cry", "😢"], ["y_irrit", "🌩️"], ["y_heavy", "🪨"], ["y_energy", "⚡"], ["y_glow", "✨"], ["y_calm", "🕊️"]];
 export const PHASES = { period: "#f0706b", follicular: "#8ed3b0", ovulation: "#ffc83d", luteal: "#b7a1f5", pms: "#ff9f7a" };
+/** Which kind of help a symptom calls for; the texts are z_<group>. */
+export const SYMPTOM_GROUPS = { pain: ["y_cramps", "y_head", "y_back", "y_breast"], tummy: ["y_bloat", "y_nausea", "y_crave"], tired: ["y_tired", "y_sleep", "y_heavy"], mood: ["y_sensitive", "y_cry", "y_irrit"], good: ["y_energy", "y_glow", "y_calm"] };
+/** Moods that make a good day */
+export const GOOD = "loved inlove happy funny cool hug star grateful hopeful silly calm party lovecat happycat wink laughing romantic proud motivated peaceful relieved focused curious naughty".split(" ");
+/** One-tap needs [kind, emoji, answers that fit]; texts: k_<kind>, and kt_<kind> for the one who is asked. bot/bot.py has the same. */
+export const NEEDS = [["sweet", "🍫", "buying coming ok later"], ["hug", "🫂", "coming hugs ok later"], ["space", "🌿", "ok"], ["listen", "👂", "coming hugs ok later"], ["gentle", "🤍", "coming hugs ok later"], ["pain", "💊", "buying coming ok later"], ["hungry", "🍜", "buying coming ok later"], ["warm", "🔥", "buying coming ok later"], ["call", "📞", "coming hugs ok later"], ["here", "💞", "hugs ok"]];
+export const REPLIES = { ok: "👌", coming: "🏃", buying: "🛍️", hugs: "🫂", later: "⏳" };

@@ -12,9 +12,14 @@ export function fakeServer() {
     row("events", "e2", { title: "First date", date: d(-190), icon: "❤️", repeat: "year" }),
     row("diary", "d1", { title: "Rainy walk", text: "We got soaked and laughed all the way home.", cat: "date", mood: "🥰", date: d(-2), ts: now - 2e8, photos: [{ id: "p1", thumb: pic }] }),
   ];
+  rows.push(row("need", "n1", { k: "hug", text: "", ts: now - 6e5 }), row("body", "2", { day: d(0), sym: ["y_cramps", "y_sensitive"], ts: now }), row("place", "2", { city: "Berlin", lat: 52.5, lon: 13.4 }),
+    row("wish", "w1", { kind: "dream", text: "See the northern lights", done: false, ts: now }), row("wish", "w2", { kind: "dream", text: "Learn to dance", done: true, ts: now - 1 }), row("wish", "w3", { kind: "shop", text: "Oat milk", done: false, ts: now }),
+    row("letter", "l1", { open: d(-1), ts: now - 3e9 }), row("letter", "l2", { open: d(40), ts: now }),
+    row("quiz", "know1_2", { a: [0, 1, 1, 0, 0, 1, 0, 1], g: [1, 1, 0, 0, 1, 1, 0, 0] }), row("quiz", "love_2", { a: [0, 1, 1, 0, 1, 0, 0, 1, 1, 0] }));
   const talk = [["2", "Did you get home?"], ["1", "Yes, just now 🏡"], ["2", "Good. Sleep well ❤️"]].map(([author, text], i) => ({ id: i + 1, author, kind: "text", text, key: "k" + i, ts: now - 9e5 + i * 6e4 }));
   const question = { day: d(0), q: 2, mine: null, ready: true, theirs: null };
-  let me = null, next = 100, loaded = false;
+  let me = null, next = 100, loaded = false, vote = null;
+  const loadedNeeds = [];  // rows for the next load
   const post = (id, circle, handle, face, text, hearts, more) => ({ id, circle, parent: null, handle, face, text, hearts, hearted: false, mine: false, hidden: false, owner: false, ts: now - id * 36e5, ...more });
   let posts = [
     post(1, 1, "Moonlight", "🌙", "Heat pad on the first day, then a slow walk. What helps you?", 12), post(2, 1, "Quiet Sea", "🌊", "My cramps got worse this year, so I finally saw a doctor. I wish I had gone sooner.", 27),
@@ -22,9 +27,12 @@ export function fakeServer() {
   let own = [{ id: 9, name: "Book club girls", about: "Cycle talk after chapter two", code: "DEMOCIRCLE22", owner: false, members: 7 }];
   const find = id => posts.find(p => p.id === id), kids = id => posts.filter(p => p.parent === id);
   const server = {
-    app_load: () => { const docs = loaded ? [] : rows; loaded = true; return { me: "1", couple: "demo", now, bot: "demo_bot", lang: null, email: "you@gmail.com", notify: {}, unread: 1, seen: now, push: "", tz: "-", circle: true, question: { ...question }, partner: { id: "2", name: "Nika" }, docs }; },
+    app_load: () => { const docs = loaded ? loadedNeeds.splice(0) : rows; loaded = true; return { me: "1", couple: "demo", now, bot: "demo_bot", lang: null, email: "you@gmail.com", notify: {}, unread: 1, seen: now, push: "", tz: "-", circle: true, question: { ...question }, partner: { id: "2", name: "Nika", tz: "Europe/Berlin" }, docs }; },
     app_chat: a => ({ now, msgs: a.p_since || a.p_before ? [] : talk, read: 2, seen: Date.now() }),
     app_send: () => ({ id: Date.now(), ts: Date.now() }), app_put: () => Date.now(), app_invite: () => "DEMOCODE2345",
+    app_need: a => { loadedNeeds.push(row("need", "n" + ++next, { k: a.p_kind, text: a.p_text, ts: Date.now() }, "1")); }, app_need_reply: a => { const d = rows.find(r => r.id === a.p_id); loadedNeeds.push({ ...d, u: Date.now(), data: { ...d.data, re: a.p_re, at: Date.now() } }); return true; },
+    app_letter: () => "If you are reading this, a month has passed and I still think of you first thing in the morning.",
+    app_poll: a => { if (a.p_choice !== null) vote = a.p_choice; return { q: 3, mine: vote, theirs: vote === null ? null : 1, counts: vote === null ? null : [41, 63, 22] }; }, app_recap: () => ({ messages: 128, answers: 6 }),
     app_answer: a => { question.mine = a.p_text; question.theirs = "Breakfast by the sea, then nothing at all."; },
     app_answers: () => [{ day: d(-1), q: 0, mine: "Your laugh on the phone.", theirs: "Our song in the taxi." }],
     app_export: () => ({ demo: true }),
