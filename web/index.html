@@ -35,10 +35,12 @@ nav{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-b
 .ring{width:96px;height:96px;border-radius:50%;display:grid;place-items:center;text-align:center;font-weight:700}
 .toast{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;z-index:20;font-size:14px}
 .empty{text-align:center;color:var(--mute);padding:60px 0}
+#privacy-footer{max-width:520px;margin:0 auto;padding:0 16px 110px;text-align:center;font-size:12px;color:var(--mute)}#privacy-footer a{color:inherit;text-underline-offset:3px}
 </style>
 </head>
 <body>
 <main id="app"></main>
+<footer id="privacy-footer"><a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a></footer>
 <nav><div class="bar" id="bar"></div><button class="fab" id="fab"></button></nav>
 <script>
 const MOODS=[["😍","Feeling Loved"],["🥰","In Love"],["😂","Happy"],["😴","Tired"],["😤","Annoyed"],["🥺","Missing You"],["🤗","Needs a Hug"],["😎","Chill"],["😢","Sad"],["🤒","Not Well"]];
