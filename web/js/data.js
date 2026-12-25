@@ -5,6 +5,12 @@ export const MOODS = [
   ["calm", "😌", "#bdebe5"], ["party", "🥳", "#e0d2ff"], ["lovecat", "😻", "#ffc9d2"], ["happycat", "😸", "#ffe48f"], ["missing", "🥺", "#e0d2ff"],
   ["tired", "😴", "#cfd8ea"], ["meh", "😑", "#dcdad6"], ["sad", "😢", "#bfdcf7"], ["annoyed", "😤", "#ffcbb5"], ["angry", "😡", "#ffb9ae"],
   ["anxious", "😰", "#cfd8ea"], ["sick", "🤒", "#d8e6c5"], ["hot", "🥵", "#ffcbb5"], ["cold", "🥶", "#bfe3ff"], ["dizzy", "😵‍💫", "#dcdad6"], ["naughty", "😈", "#e0d2ff"],
+  ["wink", "😉", "#ffe48f"], ["laughing", "😂", "#ffe48f"], ["romantic", "😘", "#ffc9d2"], ["shy", "😳", "#ffd9b0"], ["proud", "🏅", "#ffe48f"],
+  ["motivated", "💪", "#d5efb0"], ["peaceful", "😇", "#bdebe5"], ["relieved", "😮‍💨", "#bdebe5"], ["focused", "🧐", "#cfd8ea"], ["curious", "🤔", "#e0d2ff"],
+  ["hungry", "🤤", "#ffd9b0"], ["bored", "🥱", "#dcdad6"], ["lonely", "🫥", "#cfd8ea"], ["confused", "😕", "#dcdad6"], ["worried", "😟", "#cfd8ea"],
+  ["scared", "😱", "#bfe3ff"], ["stressed", "🤯", "#ffcbb5"], ["exhausted", "😫", "#cfd8ea"], ["overwhelmed", "😵", "#ffcbb5"], ["awkward", "😬", "#dcdad6"],
+  ["disappointed", "😞", "#bfdcf7"], ["crying", "😭", "#bfdcf7"], ["heartbroken", "💔", "#ffb9ae"], ["madcat", "😾", "#ffb9ae"], ["sadcat", "😿", "#bfdcf7"],
+  ["shockcat", "🙀", "#bfe3ff"],
 ];
 export const ACTS = [
   ["sleeping", "🛌"], ["working", "💼"], ["studying", "📝"], ["eating", "🍽️"], ["cooking", "🍳"], ["coffee", "☕"], ["commuting", "🚌"], ["gym", "🏋️"], ["walking", "🚶"],
@@ -16,7 +22,7 @@ export const CATS = [["date", "🌹"], ["travel", "✈️"], ["milestone", "🏆
 export const SOURCES = [["instagram", "camera", "Instagram"], ["telegram", "send", "Telegram"], ["x", "at", "X"], ["friend", "heart", "s_friend"], ["store", "phone", "s_store"], ["search", "search", "s_search"], ["other", "dots", "s_other"]];
 /** [stored reason, text key] */
 export const REASONS = [["breakup", "rBreakup"], ["pause", "rPause"], ["switch", "rSwitch"], ["privacy", "rPrivacy"], ["other", "rOther"]];
-export const EVENT_ICONS = ["❤️", "🎂", "💍", "🌹", "🎁", "✈️", "🎉", "🍽️", "🎬", "🏖️", "🎓", "🏠"];
+export const EVENT_ICONS = ["❤️", "🎂", "💍", "🌹", "🎁", "✈️", "🎉", "🍽️", "🎬", "🏖️", "🎓", "🏠", "🍷", "💼", "🏋️", "✨"];
 export const PICK_EMOJI = ["😀", "😇", "🤠", "🤓", "🫠", "🤯", "👻", "🐱", "🐻", "🐣", "🌈", "🔥", "⚡", "🌙", "🎨", "🎸", "⚽", "🏖️", "🧩", "🍰", "🧋", "🚗", "💃", "🌸"];
 export const FLOWS = [["f_spot", "·"], ["f_light", "💧"], ["f_med", "💧💧"], ["f_heavy", "💧💧💧"]];
 export const SYMPTOMS = [["y_cramps", "😖"], ["y_head", "🤕"], ["y_back", "🦴"], ["y_bloat", "🎈"], ["y_breast", "🌡️"], ["y_acne", "🔴"], ["y_tired", "🥱"], ["y_crave", "🍫"], ["y_sleep", "🌙"], ["y_nausea", "🤢"]];
