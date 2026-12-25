@@ -4,11 +4,11 @@ import { today } from "./dates.js";
 import { n, prefs, t } from "./i18n.js";
 import { mine, one, put, store } from "./store.js";
 import { $, applyPrefs, attempt, choice, datePicker, esc, opt, paintBars, pickFile, pushBack, readPhoto, sheet, toast, toggle } from "./ui.js";
-import { cycleSheet } from "./sheets.js";
+import { cycleSheet } from "./cycle.js";
 
 const app = () => $("#app");
 /** key: "privacy" | "terms" */
-export const textSheet = key => sheet(t(key), `<p class="pre">${esc(t(key + "Text"))}</p>`);
+export const textSheet = key => sheet(t(key), `<p class="pre">${esc(t(key + "Text"))}${key === "privacy" ? "\n\n" + esc(t("privacyMore")) : ""}</p>`);
 const sourceName = s => s[2].startsWith("s_") ? t(s[2]) : s[2];
 
 /** First run after sign-in: six short steps → terms → tour. Resolves when everything is saved. */
@@ -69,7 +69,7 @@ export function onboard(tgName) {
           e.target.disabled = true;
           const m = MOODS.find(x => x[0] === d.mood), { name, bday, gender, photo, src } = d;
           const ok = await attempt(async () => {
-            if (last?.label !== d.mood) await put("status", store.me, { emoji: m[1], label: m[0], act: "", ts: Date.now() });
+            if (last?.label !== d.mood) await put("status", store.me, { emoji: m[1], label: m[0], act: "", day: today(), ts: Date.now() });
             await put("events", "bday_" + store.me, { title: "", date: bday, icon: "🎂", repeat: "year", cal: prefs.calendar });
             await put("meta", "u" + store.me, { ...strip(old), name: name.trim(), bday, gender, photo, src, done: true, agreed: Date.now() });
           });

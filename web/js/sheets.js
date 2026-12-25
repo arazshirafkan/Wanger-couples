@@ -1,10 +1,11 @@
 import { icon } from "./art.js";
-import { CATS, EVENT_ICONS, MOODS, PHASES, PICK_EMOJI } from "./data.js";
-import { cyclePhase, daysBetween, fromCal, monthDays, nextOccurrence, toCal, today, weekday } from "./dates.js";
-import { monthTitle, n, prefs, t, weekdays } from "./i18n.js";
+import { CATS, EVENT_ICONS, MOODS, PICK_EMOJI } from "./data.js";
+import { today } from "./dates.js";
+import { n, t } from "./i18n.js";
 import { all, image, inviteCode, inviteLink, mine, newId, one, put, remove, store, uploadPhoto } from "./store.js";
-import { $, attempt, buzz, choice, chosen, confirmBox, copy, datePicker, esc, fmtDate, opt, pickFile, readPhoto, sheet, tg, toast, toggle } from "./ui.js";
+import { $, attempt, buzz, choice, chosen, confirmBox, copy, datePicker, esc, fmtDate, opt, pickFile, readPhoto, seg, sheet, tg, toast, toggle } from "./ui.js";
 import { strip } from "./onboarding.js";
+import { takePhoto } from "./camera.js";
 
 const need = key => { toast(t(key)); return false; };
 const delButton = `<button class="btn text danger" data-del>${icon("trash")} `;
@@ -92,6 +93,26 @@ function full(s, coll, id) {
   attempt(async () => { const img = await image(coll, id); if (/^data:image\/jpeg;base64,/.test(img || "")) $(".snap", s).src = img; else if (!store.demo) toast(t("gone")); });
 }
 
+/** Which moods or activities the picker offers. kind: "mood" | "act", list: the built-in ones. */
+export function manageSheet(kind, list, done) {
+  const m = one("meta", "u" + store.me) || {}, off = new Set(m.hide?.[kind] || []);
+  let tab = "in";
+  const s = sheet(t("manage"), `<p class="mute">${t("manageS")}</p>${seg("tb", [["in", t("builtIn")], ["own", t("customL")]], tab)}<div id="ls"></div>`, () =>
+    attempt(() => put("meta", "u" + store.me, { ...strip(m), hide: { ...m.hide, [kind]: [...off] } }), t("saved")));
+  const draw = () => {
+    const rows = tab === "in" ? list.map(([k, e]) => [k, e, t(k)]) : all(kind).map(c => [c.name, c.emoji, c.name, c.id]);
+    const part = (title, hidden) => { const x = rows.filter(q => off.has(q[0]) === hidden); return `<div class="lbl">${t(title)} · ${n(x.length)}</div><div class="acts">${x.map(([k, e, name, id]) => `<span class="act ${hidden ? "dimmed" : ""}"><button class="grow row" data-k="${esc(k)}" aria-pressed="${!hidden}"><span>${esc(e)}</span><b class="grow" dir="auto">${esc(name)}</b>${icon(hidden ? "plus" : "minus")}</button>${id ? `<button class="round sm2" data-rm="${esc(id)}" aria-label="${t("delete")} ${esc(name)}">${icon("trash")}</button>` : ""}</span>`).join("")}</div>`; };
+    $("#ls", s).innerHTML = rows.length ? part("shown", false) + part("hiddenL", true) : `<p class="mute mid">${t("noMatch")}</p>`;
+  };
+  choice($("#tb", s), v => { tab = v; draw(); });
+  $("#ls", s).onclick = async e => {
+    const k = e.target.closest("[data-k]"), rm = e.target.closest("[data-rm]");
+    if (k) { const v = k.dataset.k; if (!off.delete(v)) off.add(v); buzz(); draw(); }
+    if (rm && await confirmBox(t("delQ")) && await attempt(() => remove(kind, rm.dataset.rm), t("deleted"))) { draw(); done(); }
+  };
+  draw();
+}
+
 /** kind: "mood" | "act" */
 export function customSheet(kind, onDone) {
   const own = all(kind);
@@ -105,41 +126,6 @@ export function customSheet(kind, onDone) {
   s.addEventListener("click", async e => { const b = e.target.closest("[data-rm]"); if (b && await confirmBox(t("delQ")) && await attempt(() => remove(kind, b.dataset.rm), t("deleted"))) b.remove(); });
 }
 
-export function cycleSheet(onClose) {
-  const c = mine("cycle");
-  const save = start => {
-    const num = (id, a, b, or) => Math.min(b, Math.max(a, Math.round(+$(id, s).value) || or));
-    return attempt(() => put("cycle", store.me, { start, len: num("#ln", 21, 45, 28), per: num("#pr", 2, 10, 5), share: $("#sh", s).checked }), t("saved"));
-  };
-  const s = sheet(t("cycleT"), `${c ? `<button class="btn line" id="now">${icon("drop")} ${t("startedToday")}</button>` : ""}<div class="lbl">${t("cycleStart")}</div><div id="dp"></div><div class="two">${field(t("cycleLen"), `<input id="ln" type="number" inputmode="numeric" min="21" max="45" value="${c?.len || 28}">`)}${field(t("periodLen"), `<input id="pr" type="number" inputmode="numeric" min="2" max="10" value="${c?.per || 5}">`)}</div>${toggle("sh", t("shareCycle"), c?.share === true)}<p class="mute small">${t("estimate")}</p>`,
-    () => dp.value > today() ? need("sinceFuture") : save(dp.value));
-  const dp = datePicker($("#dp", s), { value: c?.start || today(), from: -1, to: 0 });
-  if (c) {
-    $("#now", s).onclick = async () => { if (await save(today())) s.close(); };
-    $(".sheet", s).insertAdjacentHTML("beforeend", delButton + t("stopCycle") + "</button>"); wireDelete(s, "cycle", store.me);
-  }
-  if (onClose) { const close = s.close; s.close = () => { close(); onClose(); }; }
-}
-
-/** A month at a time: the phases, today, and the couple's events. */
-export function calendarSheet(id) {
-  const c = one("cycle", id), cal = prefs.calendar;
-  if (!c) return;
-  let [y, m] = toCal(cal, today());
-  const s = sheet(t("viewCal"), `<div class="row sp"><button class="round" data-m="-1" aria-label="${t("back")}">${icon("back", "flip")}</button><h2 id="mt"></h2><button class="round" data-m="1" aria-label="${t("next")}">${icon("back", prefs.rtl ? "" : "turn")}</button></div><div class="cal" id="cl"></div><div class="legend">${Object.entries(PHASES).map(([k, color]) => `<span><i style="background:${color}"></i>${t(k)}</span>`).join("")}</div><p class="mute small">${t("estimate")}</p>`);
-  const days = weekdays();
-  const draw = () => {
-    const first = fromCal(cal, y, m, 1), lead = (weekday(first) - prefs.week + 7) % 7;
-    $("#mt", s).textContent = monthTitle(cal, y, m);
-    $("#cl", s).innerHTML = days.map(d => `<b>${d}</b>`).join("") + "<i></i>".repeat(lead) + Array.from({ length: monthDays(cal, y, m) }, (_, i) => {
-      const day = fromCal(cal, y, m, i + 1), k = cyclePhase(c, day).key, ev = all("events").find(e => nextOccurrence(e, day) === day);
-      return `<span class="${day === today() ? "on" : ""}" style="--c:${PHASES[k]}" title="${t(k)}">${n(i + 1)}${ev ? `<em>${esc(ev.icon)}</em>` : ""}</span>`;
-    }).join("");
-  };
-  s.addEventListener("click", e => { const b = e.target.closest("[data-m]"); if (b) { m += +b.dataset.m; if (m < 1) { m = 12; y--; } else if (m > 12) { m = 1; y++; } draw(); } });
-  draw();
-}
-
 export function sinceSheet() {
   const c = one("meta", "couple");
   const s = sheet(t("since"), `<p class="mute">${t("sinceS")}</p><div id="dp"></div>`, async () => {
@@ -148,24 +134,19 @@ export function sinceSheet() {
   });
   const dp = datePicker($("#dp", s), { value: c?.since || today(), from: -70, to: 0 });
 }
-export function ringOf(since) {
-  const d = Math.max(0, daysBetween(since, today()));
-  const [tier, next, goal] = d >= 365 ? ["gold"] : d >= 150 ? ["rose", "gold", 365] : ["silver", "rose", 150];
-  return { d, tier, note: next ? t("toNext", { n: n(goal - d), r: t(next) }) : "" };
-}
-
 export function profileSheet() {
   const m = one("meta", "u" + store.me) || {};
   let photo = m.photo || "", dp = null;
-  const s = sheet(t("profile"), `<button class="photo mini" id="ph" aria-label="${t("changePhoto")}"><span id="pv"></span><em>${icon("camera")}</em></button>${field(t("yourName"), `<input id="nm" maxlength="40" dir="auto" value="${esc(m.name)}">`)}${field(t("nick"), `<input id="nk" maxlength="40" dir="auto" value="${esc(m.nick)}">`)}<div class="lbl">${t("birthday")}</div><div id="dp"></div>`, async s => {
+  const s = sheet(t("profile"), `<button class="photo mini" id="ph" aria-label="${t("changePhoto")}"><span id="pv"></span><em>${icon("camera")}</em></button>${field(t("yourName"), `<input id="nm" maxlength="40" dir="auto" value="${esc(m.name)}">`)}${field(t("nick"), `<input id="nk" maxlength="40" dir="auto" value="${esc(m.nick)}">`)}<div class="lbl">${t("gender")}</div><div class="three" id="gd">${["male", "female", "otherG"].map(g => opt(g, t(g), m.gender === g, "tile")).join("")}</div>${store.email ? `<label class="fld">${t("email")}<span class="inp">${icon("lock")}<input readonly dir="ltr" value="${esc(store.email)}"></span></label>` : ""}<div class="lbl">${t("birthday")}</div><div id="dp"></div>`, async s => {
     const name = $("#nm", s).value.trim(), bday = dp.value;
     if (!name) return need("needName");
     if (bday > today()) return need("sinceFuture");
     return attempt(async () => {
-      await put("meta", "u" + store.me, { ...strip(m), name, nick: $("#nk", s).value.trim(), bday, photo });
+      await put("meta", "u" + store.me, { ...strip(m), name, nick: $("#nk", s).value.trim(), gender: chosen($("#gd", s)), bday, photo });
       if (bday && bday !== m.bday) await put("events", "bday_" + store.me, { title: "", date: bday, icon: "🎂", repeat: "year", cal: dp.cal });
     }, t("saved"));
   });
+  choice($("#gd", s), null, { optional: true });
   dp = datePicker($("#dp", s), { value: m.bday });
   const show = () => { $("#pv", s).innerHTML = photo ? `<img src="${esc(photo)}" alt="">` : esc([...(m.name || "?")][0]); };
   show();
@@ -174,7 +155,7 @@ export function profileSheet() {
 
 export async function snapSheet() {
   if (!store.partner) return need("needPartner");
-  const f = await pickFile(true);
+  const f = await takePhoto();
   if (!f) return;
   let img, thumb;
   try { img = await readPhoto(f, 1280); thumb = await readPhoto(f, 144, { square: true, bytes: 12000 }); } catch { return toast(t("badPhoto")); }

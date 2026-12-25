@@ -18,4 +18,6 @@ export const SOURCES = [["instagram", "camera", "Instagram"], ["telegram", "send
 export const REASONS = [["breakup", "rBreakup"], ["pause", "rPause"], ["switch", "rSwitch"], ["privacy", "rPrivacy"], ["other", "rOther"]];
 export const EVENT_ICONS = ["❤️", "🎂", "💍", "🌹", "🎁", "✈️", "🎉", "🍽️", "🎬", "🏖️", "🎓", "🏠"];
 export const PICK_EMOJI = ["😀", "😇", "🤠", "🤓", "🫠", "🤯", "👻", "🐱", "🐻", "🐣", "🌈", "🔥", "⚡", "🌙", "🎨", "🎸", "⚽", "🏖️", "🧩", "🍰", "🧋", "🚗", "💃", "🌸"];
+export const FLOWS = [["f_spot", "·"], ["f_light", "💧"], ["f_med", "💧💧"], ["f_heavy", "💧💧💧"]];
+export const SYMPTOMS = [["y_cramps", "😖"], ["y_head", "🤕"], ["y_back", "🦴"], ["y_bloat", "🎈"], ["y_breast", "🌡️"], ["y_acne", "🔴"], ["y_tired", "🥱"], ["y_crave", "🍫"], ["y_sleep", "🌙"], ["y_nausea", "🤢"]];
 export const PHASES = { period: "#f0706b", follicular: "#8ed3b0", ovulation: "#ffc83d", luteal: "#b7a1f5", pms: "#ff9f7a" };

@@ -5,6 +5,9 @@ import { get, n, set, t } from "./i18n.js";
 import { all, mine, one, put, store, theirs } from "./store.js";
 import { $, attempt, buzz, esc, fmtDate, pushBack, toast } from "./ui.js";
 import * as sheets from "./sheets.js";
+import { openChat } from "./chat.js";
+import * as cycle from "./cycle.js";
+import { ringOf, ringPage } from "./ring.js";
 import { settingsPage } from "./settings.js";
 
 export const ui = { tab: "home", ev: "up", q: "", cat: "", sort: "new", draft: null, mq: "", aq: "" };
@@ -32,7 +35,7 @@ const empty = (key, go, button) => `<div class="empty">${art.empty()}<p>${t(key)
 
 function header() {
   const note = mine("note")?.text;
-  return `<header class="top"><button data-do="settings" aria-label="${t("settings")}">${avatar(store.me, 40)}</button><button class="note" data-do="note"><span dir="auto">${note ? esc(note) : `${icon("plus")} ${t("writeNote")}`}</span></button><button class="round" data-do="since" aria-label="${t("since")}">${icon("ring")}</button><button class="round" data-do="miss" aria-label="${t("missT")}">${icon("send", "flip")}</button></header>`;
+  return `<header class="top"><button data-do="settings" aria-label="${t("settings")}">${avatar(store.me, 40)}</button><button class="note" data-do="note"><span dir="auto">${note ? esc(note) : `${icon("plus")} ${t("writeNote")}`}</span></button><button class="round" data-do="ring" aria-label="${t("ourRing")}">${icon("ring")}</button><button class="round" data-do="chat" aria-label="${t("chat")}${store.unread ? " " + n(store.unread) : ""}">${icon("chat")}${store.unread ? `<em class="bdg">${n(Math.min(99, store.unread))}</em>` : ""}</button></header>`;
 }
 
 function home() {
@@ -46,7 +49,7 @@ function home() {
     const cnt = m => m?.day === today() ? m.count : 0;
     h += `<section class="card row"><div class="grow"><b>${t("missT")}</b><small>${t("missS", { name, a: n(cnt(theirs("miss"))), b: n(cnt(mine("miss"))) })}</small></div><button class="missb" data-do="miss" aria-label="${t("missT")}">🥺</button></section>`;
   }
-  if (since) { const r = sheets.ringOf(since); h += `<button class="card row" data-do="since"><span class="ring ${r.tier}">${n(r.d)}</span><span class="grow"><b>${t("daysTogether", { n: n(r.d) })}</b><small>${[t(r.tier), r.note].filter(Boolean).join(" · ")}</small></span></button>`; }
+  if (since) { const r = ringOf(since); h += `<button class="card row" data-do="ring"><span class="ring ${r.tier}">${n(r.d)}</span><span class="grow"><b>${t("daysTogether", { n: n(r.d) })}</b><small>${[t(r.tier), r.note].filter(Boolean).join(" · ")}</small></span></button>`; }
   if (cyc?.share) h += cycleCard(cyc, t("cycleOf", { name }), p.id);
   if (own) h += cycleCard(own, t("cycleT"), store.me);
   const sn = all("snap").sort((a, b) => b.ts - a.ts);
@@ -56,8 +59,8 @@ function home() {
 }
 
 /** The cycle as a ring of phases with today's marker and, inside, a character in the mood of the phase. */
-function ring(c, x) {
-  const keys = Array.from({ length: x.len }, (_, i) => cyclePhase(c, addDays(c.start, i)).key);
+export function ring(c, x) {
+  const keys = Array.from({ length: x.len }, (_, i) => cyclePhase({ ...c, end: x.late === null ? c.end : null }, addDays(c.start, i)).key);
   const parts = Object.keys(PHASES).map(k => [k, keys.filter(q => q === k).length]);
   let at = 0;
   const arcs = parts.map(([k, w]) => { const from = at; at += w; return w > 0 ? `<circle class="${k === x.key ? "on" : ""}" cx="100" cy="100" r="84" pathLength="${x.len}" stroke="${PHASES[k]}" stroke-dasharray="${w - .7} ${x.len}" stroke-dashoffset="${-from - .35}"/>` : ""; }).join("");
@@ -65,30 +68,32 @@ function ring(c, x) {
   return `<svg class="cring" viewBox="0 0 200 200" aria-hidden="true"><g transform="rotate(-90 100 100)" fill="none">${arcs}</g>${art.phase(x.key)}<circle cx="${dx}" cy="${dy}" r="15" class="mark"/><text x="${dx}" y="${dy + 5}" text-anchor="middle">${n(x.day)}</text></svg>`;
 }
 function cycleCard(c, title, id) {
-  const x = cyclePhase(c), next = addDays(today(), x.len - x.day + 1);
+  const x = cyclePhase(c), own = id === store.me, late = x.late !== null, next = addDays(today(), x.len - (late ? 0 : x.day - 1));
   const range = [addDays(next, -5), addDays(next, -1)].map(d => fmtDate(d, undefined, false)).join(" – ");
-  return `<section class="card cyc"><div class="row sp"><b class="h">${title}</b>${id === store.me ? `<button class="round" data-do="cycle" aria-label="${t("edit")}">${icon("gear")}</button>` : ""}</div>${ring(c, x)}
-    <div class="mid"><h2>${t(x.key)}</h2><small>${t("dayOf", { a: n(x.day), b: n(x.len) })}</small><p>${t(x.key + "Tip")}</p></div>
-    <div class="two"><div><small>${t("pmsDays")}</small><b>${range}</b></div><div><small>${t("nextPeriod")}</small><b>${t("around", { d: fmtDate(next, undefined, false) })}</b></div></div>
+  return `<section class="card cyc"><div class="row sp"><b class="h">${title}</b>${own ? `<button class="round" data-do="cycle" aria-label="${t("edit")}">${icon("gear")}</button>` : ""}</div>${ring(c, x)}
+    <div class="mid"><h2>${late ? cycle.lateText(x) : t(x.key)}</h2>${late ? "" : `<small>${t("dayOf", { a: n(x.day), b: n(x.len) })}</small>`}<p>${t(late ? "lateTip" : x.key + "Tip")}</p></div>
+    ${own ? (late ? `<button class="btn" data-do="cStart">${icon("drop")} ${t("startedToday")}</button>` : cycle.bleeding(c) ? `<button class="btn" data-do="cEnd">${icon("check")} ${t("endedToday")}</button>` : `<button class="btn" data-do="cLog">${icon("plus")} ${t("logDay")}</button>`) : ""}
+    ${late ? "" : `<div class="two"><div><small>${t("pmsDays")}</small><b>${range}</b></div><div><small>${t("nextPeriod")}</small><b>${t("around", { d: fmtDate(next, undefined, false) })}</b></div></div>`}
     <button class="btn line" data-cal="${esc(id)}">${icon("cal")} ${t("viewCal")}</button><small class="mid">${t("estimate")}</small></section>`;
 }
 
 const customs = coll => all(coll).map(c => Object.assign([c.name, c.emoji], { own: true }));
 const nameOf = row => row.own ? row[0] : t(row[0]);
+const visible = (coll, list) => { const off = meta(store.me)?.hide?.[coll] || []; return [...customs(coll), ...list].filter(x => !off.includes(x[0])); };
 const hit = (row, q) => !q || nameOf(row).toLowerCase().includes(q.trim().toLowerCase());
-const moodGrid = () => [...customs("mood"), ...MOODS].filter(m => hit(m, ui.mq)).map(m => `<button class="em${ui.draft.label === m[0] ? " on" : ""}" data-mood="${esc(m[0])}" data-e="${esc(m[1])}" title="${esc(nameOf(m))}" aria-label="${esc(nameOf(m))}" aria-pressed="${ui.draft.label === m[0]}">${esc(m[1])}</button>`).join("") || `<p class="mute">${t("noMatch")}</p>`;
-const actGrid = () => [...customs("act"), ...ACTS].filter(a => hit(a, ui.aq)).map(a => `<button class="act${ui.draft.act === a[0] ? " on" : ""}" data-actv="${esc(a[0])}" aria-pressed="${ui.draft.act === a[0]}"><span>${esc(a[1])}</span><b dir="auto">${esc(nameOf(a))}</b></button>`).join("") || `<p class="mute">${t("noMatch")}</p>`;
+const moodGrid = () => visible("mood", MOODS).filter(m => hit(m, ui.mq)).map(m => `<button class="em${ui.draft.label === m[0] ? " on" : ""}" data-mood="${esc(m[0])}" data-e="${esc(m[1])}" title="${esc(nameOf(m))}" aria-label="${esc(nameOf(m))}" aria-pressed="${ui.draft.label === m[0]}">${esc(m[1])}</button>`).join("") || `<p class="mute">${t("noMatch")}</p>`;
+const actGrid = () => visible("act", ACTS).filter(a => hit(a, ui.aq)).map(a => `<button class="act${ui.draft.act === a[0] ? " on" : ""}" data-actv="${esc(a[0])}" aria-pressed="${ui.draft.act === a[0]}"><span>${esc(a[1])}</span><b dir="auto">${esc(nameOf(a))}</b></button>`).join("") || `<p class="mute">${t("noMatch")}</p>`;
 function current() {
   const d = ui.draft, m = mine("status"), same = m && m.label === d.label && m.act === d.act;
   return `<div class="card cur" style="--c:${moodColor(d.label)}"><span class="big">${esc(d.emoji || "🙂")}</span><div class="grow"><h2 dir="auto">${d.label ? t("feeling", { m: esc(label(MOODS, d.label)) }) : t("pickMood")}</h2><small dir="auto">${d.act ? esc(label(ACTS, d.act)) + " · " : ""}${same ? t("sharedAt", { t: ago(m.ts) }) : t("ready")}</small></div></div>`;
 }
-const searchBox = (id, key, v) => `<label class="find">${icon("search")}<input id="${id}" type="search" placeholder="${t(key)}" aria-label="${t(key)}" value="${esc(v)}"></label>`;
+const searchBox = (id, key, v, go) => `${go ? `<div class="row fr">` : ""}<label class="find">${icon("search")}<input id="${id}" type="search" placeholder="${t(key)}" aria-label="${t(key)}" value="${esc(v)}"></label>${go ? `<button class="round" data-do="${go}" aria-label="${t("manage")}">${icon("gear")}</button></div>` : ""}`;
 function status() {
   const m = mine("status");
   ui.draft ||= { label: m?.label || "", emoji: m?.emoji || "", act: m?.act || "" };
   return header() + `<div id="cur">${current()}</div>
-    <section class="box">${searchBox("mq", "searchMoods", ui.mq)}<div class="split"><div class="emojis" id="mg">${moodGrid()}</div><div class="own peach"><b>${t("ownMood")}</b><small>${t("ownMoodS")}</small>${art.create()}<button class="btn sm" data-do="ownMood">${icon("plus")} ${t("create")}</button></div></div></section>
-    <section class="box">${searchBox("aq", "searchActs", ui.aq)}<div class="acts" id="ag">${actGrid()}</div><div class="own sand"><b>${t("ownAct")}</b><small>${t("ownActS")}</small>${art.paint()}<button class="btn sm" data-do="ownAct">${icon("plus")} ${t("create")}</button></div></section>
+    <section class="box">${searchBox("mq", "searchMoods", ui.mq, "manMood")}<div class="split"><div class="emojis" id="mg">${moodGrid()}</div><div class="own peach"><b>${t("ownMood")}</b><small>${t("ownMoodS")}</small>${art.create()}<button class="btn sm" data-do="ownMood">${icon("plus")} ${t("create")}</button></div></div></section>
+    <section class="box">${searchBox("aq", "searchActs", ui.aq, "manAct")}<div class="acts" id="ag">${actGrid()}</div><div class="own sand"><b>${t("ownAct")}</b><small>${t("ownActS")}</small>${art.paint()}<button class="btn sm" data-do="ownAct">${icon("plus")} ${t("create")}</button></div></section>
     <button class="btn floating" data-do="share">${t("share")}</button>`;
 }
 
@@ -134,17 +139,20 @@ export function render() {
   if (strip) $(".strip")?.scrollTo(strip, 0);
 }
 const setTab = tab => { ui.tab = tab; ui.mq = ui.aq = ""; if (tab !== "status") ui.draft = null; render(); scrollTo(0, 0); };
+/** Where a notification leads. */
+export function openPage(go) { if (go === "chat") { if (store.partner) openChat(render); } else if (PAGES[go]) { document.querySelectorAll(".shade").forEach(x => x.close?.()); setTab(go); } }
 const redraft = () => { $("#cur").innerHTML = current(); $("#mg").innerHTML = moodGrid(); $("#ag").innerHTML = actGrid(); buzz(); };
 
 const DO = {
-  settings: () => settingsPage(render), note: sheets.noteSheet, since: sheets.sinceSheet, miss: sheets.miss, invite: sheets.invite, cycle: () => sheets.cycleSheet(),
+  settings: () => settingsPage(render), note: sheets.noteSheet, ring: () => ringPage(render), miss: sheets.miss, invite: sheets.invite, chat: () => openChat(render),
+  cycle: () => cycle.cycleSheet(), cStart: b => { b.disabled = true; cycle.startToday().then(() => { b.disabled = false; }); }, cEnd: () => cycle.endToday(), cLog: () => cycle.daySheet(), manMood: () => sheets.manageSheet("mood", MOODS, render), manAct: () => sheets.manageSheet("act", ACTS, render),
   event: () => sheets.eventSheet(), entry: () => sheets.diarySheet(), snap: sheets.snapSheet,
   ownMood: () => sheets.customSheet("mood", c => { Object.assign(ui.draft, { label: c.name, emoji: c.emoji }); redraft(); }),
   ownAct: () => sheets.customSheet("act", c => { ui.draft.act = c.name; redraft(); }),
   share: async b => {
     if (!ui.draft.label) return toast(t("pickMood"));
     b.disabled = true;
-    if (await attempt(() => put("status", store.me, { ...ui.draft, ts: Date.now() }), t(store.partner ? "shared" : "sharedSolo"))) setTab("home");
+    if (await attempt(() => put("status", store.me, { ...ui.draft, day: today(), ts: Date.now() }), t(store.partner ? "shared" : "sharedSolo"))) setTab("home");
     else b.disabled = false;
   },
 };
@@ -161,7 +169,7 @@ export function wire() {
     else if (d.diary) sheets.diarySheet(d.diary);
     else if (d.snap) sheets.viewSnap(d.snap);
     else if (d.photo) sheets.viewPhoto(d.of, d.photo);
-    else if (d.cal) sheets.calendarSheet(d.cal);
+    else if (d.cal) cycle.calendarSheet(d.cal);
     else if (d.sort !== undefined) { ui.sort = ui.sort === "new" ? "old" : "new"; render(); }
     else if (d.ev) { ui.ev = d.ev; render(); }
     else if (d.cat !== undefined) { ui.cat = d.cat; render(); }

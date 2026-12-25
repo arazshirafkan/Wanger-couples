@@ -29,6 +29,13 @@
 "period": "🩸 {name}: a menstruação provavelmente começou.",
 "ovulation": "✨ {name}: provavelmente ovulando.",
 "pms": "🍫 {name}: provavelmente dias de TPM.",
+"chat": "💬 {name}: {text}",
+"photo": "📷 Foto",
+"voice": "🎤 Mensagem de voz",
+"cycle": "🩸 {name}: a menstruação começou.",
+"near": "🩸 {name}: a menstruação deve vir em dois dias.",
+"near_me": "🩸 Sua menstruação deve vir em dois dias.",
+"period_me": "🩸 Sua menstruação é esperada para hoje. Registre no app quando começar.",
 "menu": "Nós",
 "bday": "Aniversário de {name}",
 "questions": [

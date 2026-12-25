@@ -29,6 +29,13 @@
 "period": "🩸 {name}: Die Periode hat wahrscheinlich begonnen.",
 "ovulation": "✨ {name}: wahrscheinlich Eisprung.",
 "pms": "🍫 {name}: wahrscheinlich PMS-Tage.",
+"chat": "💬 {name}: {text}",
+"photo": "📷 Foto",
+"voice": "🎤 Sprachnachricht",
+"cycle": "🩸 {name}: Die Periode hat begonnen.",
+"near": "🩸 {name}: Die Periode kommt wahrscheinlich in zwei Tagen.",
+"near_me": "🩸 Deine Periode kommt wahrscheinlich in zwei Tagen.",
+"period_me": "🩸 Deine Periode wird heute erwartet. Trage sie in der App ein, wenn sie beginnt.",
 "menu": "Wir",
 "bday": "Geburtstag von {name}",
 "questions": [

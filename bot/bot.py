@@ -1,12 +1,17 @@
+import asyncio
 import base64
 import datetime as dt
 import hashlib
 import hmac
+import json
 import logging
 import os
 from zoneinfo import ZoneInfo
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from dotenv import load_dotenv
+from pywebpush import WebPushException, webpush
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, MenuButtonWebApp, Update, WebAppInfo
 from telegram.error import BadRequest, Forbidden, TelegramError
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
@@ -20,6 +25,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines contain the bot token
 log = logging.getLogger("bot")
 
+PAGES = {"chat": "chat", "diary": "diary", "events": "events"}  # the page that a web notification opens
 LINK = "g_"  # start parameter of an account link code
 REQUIRED = ("BOT_TOKEN", "APP_URL", "SUPABASE_URL", "SUPABASE_SERVICE_KEY")
 TZ = ZoneInfo(os.getenv("TZ_NAME") or "Asia/Tehran")
@@ -54,6 +60,26 @@ async def send(bot, tg_id, text, photo=None, **kw):
         log.warning("send failed, will retry if queued: %s", e)
         return False
     return True
+
+
+async def push(c, subs, lang, kind, text):
+    """Shows text as a notification of the web app in each of a person's browsers. False means a temporary failure."""
+    done, data = True, json.dumps({"title": t(lang, "menu"), "body": text[:300], "tag": kind, "go": PAGES.get(kind, "home")}, ensure_ascii=False)
+    for s in subs or []:
+        try:
+            await asyncio.to_thread(webpush, s, data, vapid_private_key=c.bot_data["vapid"], vapid_claims={"sub": APP_URL}, ttl=86400, timeout=15)
+        except WebPushException as e:
+            code = e.response.status_code if e.response is not None else 0
+            if code in (404, 410):  # the browser withdrew it
+                await c.bot_data["db"].rpc("bot_push_gone", p_endpoint=s["endpoint"])
+            elif code == 429 or code >= 500:
+                done = False
+            else:
+                log.warning("web push refused: HTTP %s", code)
+        except OSError as e:  # requests' connection errors
+            log.warning("web push failed, will retry if queued: %s", type(e).__name__)
+            done = False
+    return done
 
 
 async def greet(c, chat_id, lang, r):
@@ -127,17 +153,24 @@ def outbox_text(lang, row):
         act = label(lang, d.get("act"))
         return t(lang, kind, name=row["name"], emoji=s.get("emoji", ""), label=label(lang, d.get("label")),
                  act=f" · {act}" if act else "")
+    if kind == "chat" and d.get("type") != "text":
+        s["text"] = t(lang, d["type"])
     text = t(lang, kind, **{"name": row["name"], "count": 1, "title": "", "text": "", "icon": "🎂", **s})
     return f"{text}\n{s['text']}" if kind == "snap" and s.get("text") else text
 
 
-async def deliver(c: ContextTypes.DEFAULT_TYPE):
+async def deliver(c: ContextTypes.DEFAULT_TYPE, via="tg"):
     """Sends what the app queued. A row is removed only after it was handled, so restarts lose nothing."""
     db = c.bot_data["db"]
-    for row in await db.rpc("bot_outbox"):
+    for row in await db.rpc("bot_outbox", p_via=via):
         try:
-            photo = base64.b64decode(row["img"].split(",", 1)[1]) if row.get("img") else None
-            done = await send(c.bot, row["tg_id"], outbox_text(lang_of(row), row), photo)
+            lang = lang_of(row)
+            text = outbox_text(lang, row)
+            if via == "push":
+                done = await push(c, row["subs"], lang, row["kind"], text)
+            else:
+                photo = base64.b64decode(row["img"].split(",", 1)[1]) if row.get("img") else None
+                done = await send(c.bot, row["tg_id"], text, photo)
         except Exception:  # one malformed row must not block the queue
             log.exception("dropping outbox row %s", row["id"])
             done = True
@@ -145,8 +178,12 @@ async def deliver(c: ContextTypes.DEFAULT_TYPE):
             await db.rpc("bot_ack", p_id=row["id"])
 
 
+async def deliver_push(c: ContextTypes.DEFAULT_TYPE):
+    await deliver(c, "push")  # a job of its own: trouble with Telegram must not hold back the web app
+
+
 def reminder_messages(rows, today):
-    """(tg_id, text) for every reminder due today."""
+    """(row, kind, text) for every reminder due today."""
     for r in rows:
         d, lang = r["data"], lang_of(r)
         try:
@@ -155,11 +192,13 @@ def reminder_messages(rows, today):
                 n = (o - today).days if o else None
                 if n in (0, 1, 7):
                     title = t(lang, "bday", name=r["owner"]) if r["owner"] else d["title"]
-                    yield r["tg_id"], t(lang, f"in{n}", icon=d.get("icon") or "🎂", title=title)
+                    yield r, "events", t(lang, f"in{n}", icon=d.get("icon") or "🎂", title=title)
             elif d.get("start"):
                 key = phase_starts_today(d, today)
+                if key and r.get("own"):
+                    key = {"near": "near_me", "period": "period_me"}.get(key)
                 if key:
-                    yield r["tg_id"], t(lang, key, name=r["owner"])
+                    yield r, "cycle", t(lang, key, name=r["owner"])
         except (KeyError, ValueError, TypeError) as e:
             log.warning("skipping bad %s row: %s", r["coll"], e)
 
@@ -169,8 +208,10 @@ async def daily(c: ContextTypes.DEFAULT_TYPE):
     db, at = c.bot_data["db"], now()
     today = at.date()
     if at.hour >= REMINDER_HOUR:
-        for tg_id, text in reminder_messages(await db.rpc("bot_reminders", p_day=today.isoformat()) or [], today):
-            await send(c.bot, tg_id, text)
+        for r, kind, text in reminder_messages(await db.rpc("bot_reminders", p_day=today.isoformat()) or [], today):
+            if r["tg_id"]:
+                await send(c.bot, r["tg_id"], text)
+            await push(c, r["subs"], lang_of(r), kind, text)
     if at.hour >= QUESTION_HOUR:
         i = today.toordinal() % QUESTIONS
         for m in await db.rpc("bot_question", p_day=today.isoformat(), p_q=i):
@@ -181,11 +222,21 @@ async def on_error(update, c: ContextTypes.DEFAULT_TYPE):
     log.error("unhandled error", exc_info=c.error)
 
 
+def vapid_keys():
+    """A new (private, public) key pair for web push, both in base64url."""
+    k = ec.generate_private_key(ec.SECP256R1())
+    raw = (k.private_numbers().private_value.to_bytes(32, "big"),
+           k.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint))
+    return [base64.urlsafe_b64encode(b).decode().rstrip("=") for b in raw]
+
+
 async def setup(app: Application):
     db = app.bot_data["db"] = DB(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
     # The database verifies Mini App users with this derived key. It cannot control the bot.
     secret = hmac.new(b"WebAppData", os.environ["BOT_TOKEN"].encode(), hashlib.sha256).hexdigest()
     await db.rpc("bot_setup", p_secret=secret, p_username=app.bot.username)
+    private, public = vapid_keys()
+    app.bot_data["vapid"] = await db.rpc("bot_vapid", p_private=private, p_public=public)  # the stored pair, if there is one
 
 
 async def shutdown(app: Application):
@@ -203,7 +254,8 @@ def main():
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & private & filters.UpdateType.MESSAGE, answer))
     app.add_handler(CallbackQueryHandler(link, pattern=f"^{LINK}"))
     app.add_error_handler(on_error)
-    app.job_queue.run_repeating(deliver, interval=5, first=3)
+    app.job_queue.run_repeating(deliver, interval=4, first=3)
+    app.job_queue.run_repeating(deliver_push, interval=4, first=5)
     app.job_queue.run_repeating(daily, interval=300, first=10)
     app.run_polling(allowed_updates=["message", "callback_query"])
 

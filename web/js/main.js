@@ -5,7 +5,9 @@ import { firstLang, get, prefs, set, setLang, t } from "./i18n.js";
 import { join, load, one, put, start, startDemo, store } from "./store.js";
 import { browserPage, loginView } from "./login.js";
 import { onboard } from "./onboarding.js";
-import { missOverlay, render, wire } from "./screens.js";
+import { missOverlay, openPage, render, wire } from "./screens.js";
+import { chatOpen } from "./chat.js";
+import { keepPush } from "./push.js";
 import { $, applyPrefs, errorText, initBack, installable, tg, toast } from "./ui.js";
 
 const SYNC_MS = 8000, DEAD = ["expired", "bad_auth"];
@@ -27,11 +29,12 @@ async function bumpStreak() {
   if (gap !== null && gap <= 0) return;
   await put("streak", "couple", { count: gap === 1 ? s.count + 1 : 1, last: day }).catch(() => {});
 }
+const badge = () => { navigator.setAppBadge?.(store.unread || 0).catch?.(() => {}); };
 async function sync() {
   clearTimeout(timer);
   if (!live) return;
   if (!document.hidden) {
-    try { await load(); missOverlay(); await bumpStreak(); }
+    try { await load(); if (chatOpen()) store.unread = 0; badge(); missOverlay(); await bumpStreak(); }
     catch (e) {
       if (e.message === "google_required") return location.reload();  // logged out on another device
       if (DEAD.includes(e.message)) { live = false; return message(errorText(e)); }
@@ -58,7 +61,9 @@ async function boot(tgUser) {
   if (!one("meta", "u" + store.me)?.done) await onboard(tgUser?.first_name || store.name);
   live = true;
   render(); scrollTo(0, 0); missOverlay();
-  bumpStreak();
+  bumpStreak(); badge(); keepPush(openPage);
+  const go = sessionStorage.getItem("go");
+  if (go) { sessionStorage.removeItem("go"); openPage(go); }
   document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(); });
   timer = setTimeout(sync, SYNC_MS);
 }
@@ -84,6 +89,7 @@ async function boot(tgUser) {
   // In a browser: the installable web app, or the page that Telegram opened for Google sign-in.
   if (q.has("join")) set("join", q.get("join").slice(0, 64));
   if (q.has("tg")) sessionStorage.setItem("tg", "1");
+  if (q.has("go")) sessionStorage.setItem("go", q.get("go"));
   const back = await finishSignIn(q);
   if (location.search) history.replaceState(null, "", location.pathname);
   start("", changed); wire();

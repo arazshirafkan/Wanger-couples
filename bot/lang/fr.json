@@ -29,6 +29,13 @@
 "period": "🩸 {name} : les règles ont probablement commencé.",
 "ovulation": "✨ {name} : ovulation probable.",
 "pms": "🍫 {name} : probablement les jours de SPM.",
+"chat": "💬 {name} : {text}",
+"photo": "📷 Photo",
+"voice": "🎤 Message vocal",
+"cycle": "🩸 {name} : les règles ont commencé.",
+"near": "🩸 {name} : les règles sont probablement dans deux jours.",
+"near_me": "🩸 Tes règles sont probablement dans deux jours.",
+"period_me": "🩸 Tes règles sont attendues aujourd'hui. Note-les dans l'app quand elles commencent.",
 "menu": "Nous",
 "bday": "Anniversaire de {name}",
 "questions": [

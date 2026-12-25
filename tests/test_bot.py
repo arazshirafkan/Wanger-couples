@@ -31,7 +31,7 @@ def test_languages():
     keys = json.loads((ROOT / "web/lang/en.json").read_text("utf-8"))
     used = set(re.findall(r"""\bt\(\s*"(\w+)\"""", web)) | set(re.findall(r'"(\w+)"', web)) | set(re.findall(r"\b(\w+):", web))
     assert not {k for k in re.findall(r'\bt\("(\w+)"[,)]', web) if k not in keys}
-    computed = {"i1s", "i2s", "i3s", "i4s", "privacyText", "termsText"} | {k for k in keys if k.startswith("c_") or k.endswith("Tip")}
+    computed = {"i1s", "i2s", "i3s", "i4s", "privacyText", "termsText", "privacyMore"} | {k for k in keys if k.startswith("c_") or k.endswith(("Tip", "Body", "Help"))}
     assert not set(keys) - used - computed, "texts that nothing shows"
 
 
@@ -61,8 +61,10 @@ def test_next_occurrence():
 def test_cycle():
     keys = [logic.cycle_phase({"start": "2026-01-01", "len": 28}, D(2026, 1, 1) + dt.timedelta(days=i))[2] for i in range(28)]
     assert [keys.count(k) for k in ("period", "follicular", "ovulation", "luteal", "pms")] == [5, 8, 3, 7, 5]
-    starts = [logic.phase_starts_today({"start": "2026-01-01"}, D(2026, 1, 1) + dt.timedelta(days=i)) for i in range(28)]
-    assert [s for s in starts if s] == ["period", "ovulation", "pms"]
+    starts = [logic.phase_starts_today({"start": "2026-01-01"}, D(2026, 1, 1) + dt.timedelta(days=i)) for i in range(29)]
+    assert [s for s in starts if s] == ["ovulation", "pms", "near", "period"]   # the logged start itself was told already
+    ended = {"start": "2026-01-01", "end": "2026-01-03"}
+    assert [logic.cycle_phase(ended, D(2026, 1, d))[2] for d in (3, 4)] == ["period", "follicular"]
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node is not installed")
@@ -72,7 +74,7 @@ def test_web_and_bot_agree():
     const {pathToFileURL}=await import("node:url"),b=pathToFileURL(process.argv[1]+"/web/js/").href;
     const d=await import(b+"dates.js"),x=await import(b+"data.js"),out={o:[],c:[]};
     for(let i=0;i<40000;i+=37){const s=d.fromNum(-14000+i);for(const cal of["g","j"])out.o.push([s,cal,d.nextOccurrence({date:s,cal},"2027-03-01"),d.toJalali(s)])}
-    for(let len=21;len<46;len++)for(let i=0;i<50;i++){const s=d.fromNum(20600+i),per=len%10,p=d.cyclePhase({start:"2026-05-01",len,per},s);out.c.push([len,per,s,[p.day,p.len,p.key]])}
+    for(let len=21;len<46;len++)for(let i=0;i<50;i++){const s=d.fromNum(20600+i),per=len%10,end=i%3?d.fromNum(20574+i%12):null,p=d.cyclePhase({start:"2026-05-01",len,per,end},s);out.c.push([{start:"2026-05-01",len,per,end},s,[p.day,p.len,p.key]])}
     out.l=[...x.MOODS,...x.ACTS].map(r=>r[0]);
     console.log(JSON.stringify(out))"""
     r = json.loads(subprocess.run(["node", "--input-type=module", "-e", js, str(ROOT)],
@@ -80,8 +82,8 @@ def test_web_and_bot_agree():
     for s, cal, nxt, jal in r["o"]:
         assert logic.next_occurrence({"date": s, "cal": cal}, D(2027, 3, 1)).isoformat() == nxt, (s, cal)
         assert list(logic.to_jalali(D.fromisoformat(s))) == jal
-    for length, per, s, p in r["c"]:
-        assert list(logic.cycle_phase({"start": "2026-05-01", "len": length, "per": per}, D.fromisoformat(s))) == p
+    for c, s, p in r["c"]:
+        assert list(logic.cycle_phase(c, D.fromisoformat(s))) == p, (c, s)
     assert set(r["l"]) <= set(texts.TEXTS["en"]["labels"])
 
 
@@ -89,10 +91,14 @@ def test_bad_rows_do_not_stop_reminders():
     rows = [{"coll": "events", "data": {"title": "no date"}, "tg_id": 1, "lang": "fa", "owner": None},
             {"coll": "events", "data": {"date": "2000-01-02", "title": ""}, "tg_id": 1, "lang": "fa", "owner": "علی"},
             {"coll": "events", "data": {"date": "2000-01-02", "title": ""}, "tg_id": 2, "lang": None, "owner": "علی"},
-            {"coll": "cycle", "data": {"start": "2026-01-01"}, "tg_id": 1, "lang": "de", "owner": "Sara"}]
-    got = [(i, plain(text)) for i, text in bot.reminder_messages(rows, D(2026, 1, 1))]
-    assert [g[0] for g in got] == [1, 2, 1]
-    assert "تولد علی" in got[0][1] and "علی's birthday: tomorrow" in got[1][1] and "Sara: Die Periode" in got[2][1]
+            {"coll": "cycle", "data": {"start": "2026-01-01"}, "tg_id": 1, "lang": "de", "owner": "Sara"},
+            {"coll": "cycle", "data": {"start": "2026-01-01"}, "tg_id": 3, "lang": "en", "owner": "Sara", "own": True}]
+    got = [(r["tg_id"], plain(text)) for r, _, text in bot.reminder_messages(rows, D(2026, 1, 2))]
+    assert [g[0] for g in got] == [1, 2]
+    assert "تولد علی" in got[0][1] and "علی's birthday" in got[1][1]
+    late = [(r["tg_id"], plain(text)) for r, _, text in bot.reminder_messages(rows[3:], D(2026, 1, 27))]
+    assert [i for i, _ in late] == [1, 3] and late[0][1] == texts.TEXTS["de"]["near"].format(name="Sara") and late[1][1] == texts.TEXTS["en"]["near_me"]
+    assert [r["tg_id"] for r, _, _ in bot.reminder_messages(rows[3:], D(2026, 1, 24))] == [1]   # the PMS note is for the partner
 
 
 def plain(text):
@@ -115,6 +121,44 @@ class FakeBot:
 
     async def set_chat_menu_button(self, *a):
         pass
+
+
+def test_web_push(monkeypatch):
+    answers, got, gone = {"https://a": 201, "https://b": 410, "https://c": 503}, [], []
+
+    def fake(sub, data, **kw):
+        code = answers[sub["endpoint"]]
+        if code != 201:
+            raise bot.WebPushException("no", response=NS(status_code=code))
+        got.append(json.loads(data))
+
+    async def rpc(fn, **a):
+        gone.append((fn, a))
+    monkeypatch.setattr(bot, "webpush", fake)
+    c = NS(bot_data={"vapid": "k", "db": NS(rpc=rpc)})
+
+    def run(*names):
+        return asyncio.run(bot.push(c, [{"endpoint": "https://" + n, "keys": {}} for n in names], "fa", "chat", "x" * 999))
+    assert run("a", "b") is True and got[0]["go"] == "chat" and len(got[0]["body"]) == 300
+    assert gone == [("bot_push_gone", {"p_endpoint": "https://b"})]
+    assert run("c") is False and run() is True
+
+
+def test_push_message_can_be_read_by_the_browser():
+    """The real library encrypts with our keys; the browser side is played by http_ece."""
+    import http_ece
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from pywebpush import WebPusher
+    import base64
+    browser, auth = ec.generate_private_key(ec.SECP256R1()), b"0123456789abcdef"
+    point = browser.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    sub = {"endpoint": "https://x", "keys": {"p256dh": base64.urlsafe_b64encode(point).decode().rstrip("="), "auth": base64.urlsafe_b64encode(auth).decode().rstrip("=")}}
+    body = WebPusher(sub).encode(b"hello", "aes128gcm")["body"]
+    assert http_ece.decrypt(body, private_key=browser, auth_secret=auth, version="aes128gcm") == b"hello"
+    from py_vapid import Vapid
+    private, public = bot.vapid_keys()
+    assert "k=" + public in Vapid.from_string(private).sign({"sub": "https://x.test", "aud": "https://x"})["Authorization"]
 
 
 def test_whole_bot_flow(rpc, people, monkeypatch):

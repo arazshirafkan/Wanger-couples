@@ -42,7 +42,7 @@ def test_telegram_identity_is_verified(rpc, pair):
 
 
 def test_public_roles_reach_nothing_else(rpc, url, people):
-    tables = "docs members invites link_codes tg_pending outbox answers questions_sent app_config departures".split()
+    tables = "docs members invites link_codes tg_pending outbox answers questions_sent app_config departures messages push_subs".split()
     with psycopg.connect(url) as c:
         assert {r[0] for r in c.execute("select tablename from pg_tables where schemaname = 'public'")} == set(tables)
     for role in ("anon", "authenticated"):
@@ -128,7 +128,7 @@ def test_private_cycle_never_leaves_the_server(rpc, pair):
     assert k not in docs(rpc, a) and k in docs(rpc, b)
     d = docs(rpc, a, t)[k]
     assert d["del"] and d["data"] == {}
-    assert not [r for r in rpc("bot_reminders", p_day="2026-01-01") if r["coll"] == "cycle"]
+    assert [(r["tg_id"], r["own"]) for r in rpc("bot_reminders", p_day="2026-01-01") if r["coll"] == "cycle"] == [(2, True)]
 
 
 def test_surprise_events(rpc, pair):
@@ -241,3 +241,121 @@ def test_erase_removes_own_data_only(rpc, url, pair):
     with psycopg.connect(url) as c:
         assert c.execute("select count(*) from docs").fetchone()[0] == 0
         assert [r[0] for r in c.execute("select reason from departures order by at")] == ["breakup", None]
+
+
+SUB = {"endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": {"p256dh": "B" * 87, "auth": "a" * 22}}
+
+
+def say(rpc, uid, key, text="hi", **a):
+    return rpc("app_send", uid=uid, **{"p_key": key, "p_kind": "text", "p_text": text, **a})
+
+
+def test_chat(rpc, url, pair):
+    (a, a_id), (b, _) = pair
+    first = say(rpc, a, "k1", "سلام")
+    assert say(rpc, a, "k1", "again") == first                          # a retry does not send twice
+    assert rpc("app_load", uid=b)["unread"] == 1 and rpc("app_load", uid=a)["unread"] == 0
+    row, = rpc("bot_outbox")
+    assert (row["kind"], row["tg_id"], row["data"]["text"]) == ("chat", 2, "سلام")
+    got = rpc("app_chat", uid=b, p_read=True)
+    assert [(m["author"], m["text"]) for m in got["msgs"]] == [(a_id, "سلام")] and rpc("bot_outbox") == []
+    assert rpc("app_chat", uid=a)["read"] == first["id"] and rpc("app_load", uid=b)["unread"] == 0
+    say(rpc, a, "k2")
+    assert rpc("bot_outbox") == []                                      # she is looking at the chat right now
+    eve = google_user(url, "eve@example.com")
+    fails("no_partner", say, rpc, eve, "x")
+    assert rpc("app_chat", uid=eve)["msgs"] == []
+    for bad in ({"p_text": "  "}, {"p_text": "x" * 4001}, {"p_kind": "html"}, {"p_kind": "photo", "p_media": "http://x"},
+                {"p_kind": "voice", "p_media": "data:text/html,x", "p_secs": 1}):
+        fails("bad_data", say, rpc, a, "bad", **bad)
+    fails("bad_data", say, rpc, a, "")
+    fails("too_large", say, rpc, a, "big", p_kind="photo", p_media=IMG + "x" * 900000, p_thumb=IMG)
+    pic = say(rpc, b, "k1", "look", p_kind="photo", p_media=IMG + "big", p_thumb=IMG)
+    assert rpc("app_chat", uid=a)["msgs"][-1]["thumb"] == IMG and rpc("app_image", uid=a, p_coll="chat", p_id=str(pic["id"])) == IMG + "big"
+    assert rpc("app_image", uid=eve, p_coll="chat", p_id=str(pic["id"])) is None
+    t = rpc("app_chat", uid=a)["now"]
+    rpc("app_unsend", uid=a, p_id=pic["id"])                            # not a's message
+    assert rpc("app_image", uid=a, p_coll="chat", p_id=str(pic["id"]))
+    rpc("app_unsend", uid=b, p_id=pic["id"])
+    assert rpc("app_image", uid=a, p_coll="chat", p_id=str(pic["id"])) is None
+    assert [m["key"] for m in rpc("app_chat", uid=a, p_since=t)["msgs"] if m["del"]] == ["k1"]
+    assert [r for r in rpc("bot_outbox") if r["kind"] == "chat"] == []  # a withdrawn message is not announced either
+    for i in range(45):
+        say(rpc, a, f"n{i}", str(i))
+    last = rpc("app_chat", uid=b)["msgs"]
+    assert len(last) == 40 and last[-1]["text"] == "44"
+    assert [m["text"] for m in rpc("app_chat", uid=b, p_before=last[0]["id"])["msgs"]][-1] == "4"
+
+
+def test_web_notifications(rpc, url, people):
+    (a, a_id), (b, _) = people
+    rpc("app_join", uid=b, p_code=rpc("app_invite", uid=a))
+    assert rpc("bot_vapid", p_private="p1", p_public="q1") == "p1" == rpc("bot_vapid", p_private="p2", p_public="q2")
+    assert rpc("app_load", uid=b)["push"] == "q1"
+    for bad in ("http://fcm.googleapis.com/x", "https://evil.test/x", "https://fcm.googleapis.com.evil.test/x", "https://fcm.googleapis.com@evil.test/", "https://10.0.0.1/"):
+        fails("bad_data", rpc, "app_push", uid=b, p_sub={**SUB, "endpoint": bad})
+    rpc("app_push", uid=b, p_sub=SUB)
+    put(rpc, a, "note", a_id, text="hi")
+    assert rpc("bot_outbox") == []                                      # she has no Telegram
+    row, = rpc("bot_outbox", p_via="push")
+    assert row["subs"][0]["endpoint"] == SUB["endpoint"] and row["kind"] == "note"
+    rpc("bot_link", p_tg=2, p_code=rpc("app_link", uid=b)["code"])
+    say(rpc, a, "k")
+    assert [r["kind"] for r in rpc("bot_outbox")] == ["chat"] and [r["kind"] for r in rpc("bot_outbox", p_via="push")] == ["note", "chat"]
+    rpc("app_push", uid=a, p_sub=SUB)                                   # someone else signs in on that browser
+    put(rpc, a, "note", a_id, text="2")
+    assert not any(r["subs"] for r in rpc("bot_outbox", p_via="push"))
+    rpc("app_push_off", uid=b, p_endpoint=SUB["endpoint"])              # not hers any more
+    put(rpc, a, "events", "e", title="t", date="2026-01-01")
+    assert [bool(r["subs"]) for r in rpc("bot_reminders", p_day="2026-01-01") if r["tg_id"] is None] == [True]
+    rpc("bot_push_gone", p_endpoint=SUB["endpoint"])
+    assert len(rpc("bot_reminders", p_day="2026-01-02")) == 1
+
+
+def test_partner_hears_when_a_period_starts(rpc, url, pair):
+    (a, a_id), _ = pair
+    with psycopg.connect(url) as c:
+        today, before = c.execute("select current_date::text, (current_date - 28)::text").fetchone()
+    put(rpc, a, "cycle", a_id, start=before, len=28, share=True)
+    assert rpc("bot_outbox") == []                                      # an old one is not news
+    put(rpc, a, "cycle", a_id, start=today, len=28, share=False)
+    assert rpc("bot_outbox") == []
+    put(rpc, a, "cycle", a_id, start=before, len=28, share=True)
+    put(rpc, a, "cycle", a_id, start=today, len=28, share=True)
+    assert [(r["kind"], r["tg_id"]) for r in rpc("bot_outbox")] == [("cycle", 2)]
+
+
+def test_symptoms_stay_private(rpc, pair):
+    (a, a_id), (b, _) = pair
+    put(rpc, a, "cycle", a_id, start="2026-01-01", len=28, share=True)
+    put(rpc, a, "log", a_id + "_2026-01-01", flow="f_med", note="secret")
+    assert ("log", a_id + "_2026-01-01") in docs(rpc, a) and "_2026-01-01" not in str(rpc("app_load", uid=b, p_since=1)) and rpc("bot_outbox") == []
+    fails("forbidden", put, rpc, b, "log", a_id + "_2026-01-02", note="x")
+    rpc("app_delete", uid=a, p_coll="cycle", p_id=a_id)
+    assert not [k for k in docs(rpc, a) if k[0] in ("log", "cycle")]
+
+
+def test_mood_of_each_day(rpc, pair):
+    (a, a_id), (b, _) = pair
+    put(rpc, a, "status", a_id, emoji="1", label="sad")                 # an old app sends no day
+    for i in range(1, 41):
+        put(rpc, a, "status", a_id, emoji="1", label="happy", day=f"2026-{1 + (i - 1) // 28:02}-{1 + (i - 1) % 28:02}")
+    days = docs(rpc, b)["status", a_id]["data"]["days"]
+    assert len(days) == 35 and days["2026-02-12"] == "happy" and "2026-01-05" not in days
+
+
+def test_unpair(rpc, pair):
+    (a, a_id), (b, b_id) = pair
+    put(rpc, a, "diary", "d1", title="mine")
+    put(rpc, b, "diary", "d2", title="hers")
+    put(rpc, a, "meta", "couple", since="2020-01-01")
+    say(rpc, a, "k")
+    old = rpc("app_load", uid=b)["couple"]
+    rpc("app_unpair", uid=a)
+    x, y = rpc("app_load", uid=a), rpc("app_load", uid=b)
+    assert x["partner"] is None and y["partner"] is None and len({x["couple"], y["couple"], old}) == 3
+    assert set(docs(rpc, a)) == {("diary", "d1")} and set(docs(rpc, b)) == {("diary", "d2")}
+    assert rpc("app_chat", uid=b)["msgs"] == [] and rpc("bot_outbox") == []
+    rpc("app_unpair", uid=a)                                            # nothing left to do
+    assert rpc("app_join", uid=b, p_code=rpc("app_invite", uid=a)) == "joined"
+    assert {("diary", "d1"), ("diary", "d2")} <= set(docs(rpc, a))

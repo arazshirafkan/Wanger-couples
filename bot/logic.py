@@ -65,15 +65,21 @@ def _leap(y):
 def cycle_phase(cycle: dict, today: dt.date):
     """(day of cycle, length, phase key). Ovulation is counted back from the next period."""
     length = min(45, max(21, int(cycle.get("len") or 28)))
-    day = (today - dt.date.fromisoformat(cycle["start"])).days % length + 1
+    start = dt.date.fromisoformat(cycle["start"])
+    gap = (today - start).days
+    day = gap % length + 1
     ov = length - 14
     per = min(10, max(2, int(cycle.get("per") or 5)))
+    if cycle.get("end") and 0 <= gap < length:  # this period has already ended
+        per = min(10, max(1, (dt.date.fromisoformat(cycle["end"]) - start).days + 1))
     key = ("period" if day <= per else "follicular" if day < ov else "ovulation" if day <= ov + 2
            else "luteal" if day <= length - 5 else "pms")
     return day, length, key
 
 
 def phase_starts_today(cycle: dict, today: dt.date):
-    """Phase key when a phase worth a message starts today, else None."""
-    day, length, key = cycle_phase(cycle, today)
-    return key if day in (1, length - 14, length - 4) else None
+    """What is worth a message today: "ovulation", "pms", "near" (two days before the period) or "period" (expected today)."""
+    day, length, _ = cycle_phase(cycle, today)
+    if day == 1 and today <= dt.date.fromisoformat(cycle["start"]):
+        return None  # logged by hand: the partner has been told already
+    return {length - 14: "ovulation", length - 4: "pms", length - 1: "near", 1: "period"}.get(day)

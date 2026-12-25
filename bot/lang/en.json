@@ -29,6 +29,13 @@
 "period": "🩸 {name}: the period has probably started.",
 "ovulation": "✨ {name}: probably ovulating.",
 "pms": "🍫 {name}: probably PMS days.",
+"chat": "💬 {name}: {text}",
+"photo": "📷 Photo",
+"voice": "🎤 Voice message",
+"cycle": "🩸 {name}: the period has started.",
+"near": "🩸 {name}: the period is probably two days away.",
+"near_me": "🩸 Your period is probably two days away.",
+"period_me": "🩸 Your period is expected today. Log it in the app when it starts.",
 "menu": "Us",
 "bday": "{name}'s birthday",
 "questions": [

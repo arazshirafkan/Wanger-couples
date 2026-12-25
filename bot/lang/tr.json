@@ -29,6 +29,13 @@
 "period": "🩸 {name}: regl büyük ihtimalle başladı.",
 "ovulation": "✨ {name}: büyük ihtimalle yumurtlama dönemi.",
 "pms": "🍫 {name}: büyük ihtimalle PMS günleri.",
+"chat": "💬 {name}: {text}",
+"photo": "📷 Fotoğraf",
+"voice": "🎤 Sesli mesaj",
+"cycle": "🩸 {name}: regl başladı.",
+"near": "🩸 {name}: regl muhtemelen iki gün sonra.",
+"near_me": "🩸 Reglin muhtemelen iki gün sonra.",
+"period_me": "🩸 Reglin bugün bekleniyor. Başlayınca uygulamaya kaydet.",
 "menu": "Biz",
 "bday": "Doğum günü: {name}",
 "questions": [

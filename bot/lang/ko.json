@@ -29,6 +29,13 @@
 "period": "🩸 {name}: 생리가 시작됐을 수 있어요.",
 "ovulation": "✨ {name}: 배란기일 수 있어요.",
 "pms": "🍫 {name}: PMS 기간일 수 있어요.",
+"chat": "💬 {name}: {text}",
+"photo": "📷 사진",
+"voice": "🎤 음성 메시지",
+"cycle": "🩸 {name}: 생리가 시작됐어요.",
+"near": "🩸 {name}: 생리가 아마 이틀 뒤에 시작돼요.",
+"near_me": "🩸 생리가 아마 이틀 뒤에 시작돼요.",
+"period_me": "🩸 오늘이 생리 예정일이에요. 시작되면 앱에 기록하세요.",
 "menu": "우리",
 "bday": "{name}의 생일",
 "questions": [

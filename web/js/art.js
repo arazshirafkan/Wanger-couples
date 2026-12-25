@@ -77,6 +77,13 @@ const I = {
   bell: `<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>`, sun: `<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>`,
   key: `<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l3 3"/>`, exit: `<path d="M10 4H5v16h5M9 12h11M16 8l4 4-4 4"/>`,
   image: `<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="9" cy="10" r="1.5"/><path d="M4 17l5-4 3 2 4-4 4.5 4"/>`, doc: `<path d="M6 3h8l4 4v14H6zM9 12h6M9 16h6"/>`,
+  chat: `<path d="M4 5h16v11h-9l-4 4v-4H4zM8 9.5h8M8 12.5h5"/>`, clip: `<path d="M19 11l-7.5 7.5a4.5 4.5 0 0 1-6.4-6.4L13 4.3a3 3 0 0 1 4.3 4.3l-7.7 7.7a1.5 1.5 0 0 1-2.2-2.2L14 7.6"/>`,
+  mic: `<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>`, play: `<path d="M8 5l11 7-11 7z"/>`, stop: `<rect x="7" y="7" width="10" height="10" rx="1.5"/>`,
+  check: `<path d="M5 12.5l4.5 4.5L19 7.5"/>`, checks: `<path d="M2 12.5L6.5 17 15 8M11 16l1 1 9.5-9.5"/>`, clock: `<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>`,
+  flash: `<path d="M13 3L6 13.5h5L10 21l8-11h-5.500z"/>`, turncam: `<path d="M4 11a8 8 0 0 1 14-4.500L20 8.500M20 4v4.500h-4.500M20 13a8 8 0 0 1-14 4.500L4 15.500M4 20v-4.500h4.5"/>`,
+  lock: `<rect x="5.5" y="10.5" width="13" height="10" rx="2.5"/><path d="M8.5 10.500V8a3.5 3.5 0 0 1 7 0v2.5"/>`, unlink: `<path d="M10 14l-2.5 2.500a3.5 3.5 0 0 1-5-5L5 9M14 10l2.5-2.500a3.5 3.5 0 0 1 5 5L19 15M9 4v2.500M4.5 5.500L6 7M15 20v-2.500M19.5 18.500L18 17"/>`,
+  pulse: `<path d="M3 12h4l2.5-6 4.5 12 2.5-6H21"/>`, mail: `<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M4 8l8 5.500L20 8"/>`,
+  minus: `<path d="M5 12h14"/>`,
   dots: `<path d="M5 12h.01M12 12h.01M19 12h.01"/>`,
 };
 export const icon = (n, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;

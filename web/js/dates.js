@@ -55,13 +55,48 @@ export function nextOccurrence(e, now = today()) {
   return o >= now ? o : fromCal(cal, y + 1, m, d);
 }
 
-/** Cycle estimate. Ovulation is counted back from the next period. */
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+/** Cycle estimate from the last period. Ovulation is counted back from the next one.
+ *  late: days since the expected start; null while the period is not due (or was probably just not logged). */
 export function cyclePhase(c, now = today()) {
-  const len = Math.min(45, Math.max(21, Math.trunc(+c.len) || 28)), per = Math.min(10, Math.max(2, Math.trunc(+c.per) || 5));
-  const day = ((daysBetween(c.start, now) % len) + len) % len + 1, ov = len - 14;
+  const len = clamp(Math.trunc(+c.len) || 28, 21, 45), gap = daysBetween(c.start, now), day = ((gap % len) + len) % len + 1, ov = len - 14;
+  const per = c.end && gap >= 0 && gap < len ? clamp(daysBetween(c.start, c.end) + 1, 1, 10) : clamp(Math.trunc(+c.per) || 5, 2, 10);
   const key = day <= per ? "period" : day < ov ? "follicular" : day <= ov + 2 ? "ovulation" : day <= len - 5 ? "luteal" : "pms";
-  return { day, len, per, key };
+  return { day, len, per, key, late: gap >= len && gap <= len + 14 ? gap - len : null };
 }
+/** The phase of any day, from the logged periods where there are some: {key, logged} or null when unknown. */
+export function phaseOn(c, day, now = today()) {
+  const i = c.periods.findLastIndex(p => p.s <= day), p = c.periods[i], next = c.periods[i + 1];
+  if (!p) return null;
+  if (!next) {
+    const { late, len } = cyclePhase(c, now);
+    if (late && day >= addDays(c.start, len)) return day < now ? null : { ...cyclePhase({ ...c, start: now, end: null }, day), logged: false };
+    const x = cyclePhase(c, day);
+    return { ...x, logged: x.key === "period" && day <= now && daysBetween(c.start, day) < x.len };
+  }
+  const len = daysBetween(p.s, next.s), x = cyclePhase({ start: p.s, end: p.e, per: c.per, len }, day);
+  return x.key === "period" && daysBetween(p.s, day) < x.per ? { ...x, logged: true } : len < 21 || len > 45 ? null : { ...x, logged: false };
+}
+/** Averages of the last six cycles. base: what the person typed, used until there is something to average. */
+export function cycleStats(periods, base) {
+  const avg = (a, or) => a.length ? Math.round(a.reduce((x, y) => x + y) / a.length) : or;
+  const lens = periods.slice(1).map((p, i) => daysBetween(periods[i].s, p.s)).filter(d => d >= 15 && d <= 60).slice(-6);
+  const pers = periods.filter(p => p.e).map(p => daysBetween(p.s, p.e) + 1).slice(-6);
+  return { len: avg(lens, base.len), per: avg(pers, base.per), lens, pers, spread: lens.length > 1 ? Math.max(...lens) - Math.min(...lens) : null };
+}
+/** The stored row for a list of periods {s: first day, e: last day or null}, oldest first. */
+export function cycleRow(periods, base, share) {
+  periods = [...periods].sort((a, b) => a.s < b.s ? -1 : 1).slice(-36);
+  const last = periods.at(-1), { len, per } = cycleStats(periods, base);
+  return { start: last.s, end: last.e || null, len, per, base, share, periods };
+}
+/** Logs a first day. A period that began less than two weeks from it is the same one, so it is moved. */
+export function startPeriod(periods, day) {
+  const same = periods.find(p => Math.abs(daysBetween(p.s, day)) < 14), e = same?.e;
+  return [...periods.filter(p => p !== same), { s: day, e: e && e >= day && daysBetween(day, e) < 14 ? e : null }];
+}
+/** The period that includes the day, or that could have ended on it. */
+export const periodAt = (periods, day) => periods.findLast(p => p.s <= day && daysBetween(p.s, day) < 14);
 export const addDays = (s, k) => fromNum(num(s) + k);
 /** 0 = Sunday */
 export const weekday = s => ((num(s) + 4) % 7 + 7) % 7;

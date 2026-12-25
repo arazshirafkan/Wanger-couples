@@ -29,6 +29,13 @@
 "period": "🩸 {name}：经期可能已开始。",
 "ovulation": "✨ {name}：可能处于排卵期。",
 "pms": "🍫 {name}：可能处于经前期。",
+"chat": "💬 {name}：{text}",
+"photo": "📷 照片",
+"voice": "🎤 语音消息",
+"cycle": "🩸 {name}：经期开始了。",
+"near": "🩸 {name}：经期大概两天后来。",
+"near_me": "🩸 你的经期大概两天后来。",
+"period_me": "🩸 你的经期预计今天来。开始后请在应用中记录。",
 "menu": "我们",
 "bday": "{name} 的生日",
 "questions": [

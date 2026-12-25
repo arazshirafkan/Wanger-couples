@@ -26,7 +26,7 @@ export function addToHome() {
   if (tg()?.initData && supports("8.0")) tg().addToHomeScreen();
   else if (prompter) { prompter.prompt(); prompter = null; } else toast(t("cantHome"));
 }
-const ERRORS = { google_required: "googleFail", expired: "expired", bad_auth: "expired", not_configured: "notReady", too_large: "tooBig", already_paired: "notSaved" };
+const ERRORS = { google_required: "googleFail", expired: "expired", bad_auth: "expired", not_configured: "notReady", too_large: "tooBig", already_paired: "notSaved", no_partner: "needPartner" };
 export const errorText = e => t(ERRORS[e.message] || (e.message === "offline" ? "offline" : "notSaved"));
 /** Runs a save; reports failure and returns false instead of throwing. */
 export async function attempt(fn, ok) {
@@ -78,6 +78,23 @@ export function sheet(title, html, onSave, saveLabel = t("save"), full = false) 
   };
   return s;
 }
+
+/** A page of its own look above everything. onClose runs once, however it is left. */
+export function layer(cls, label, html, onClose) {
+  const s = document.createElement("div"), before = document.activeElement;
+  s.className = "shade layer " + cls; s.setAttribute("role", "dialog"); s.setAttribute("aria-modal", "true"); s.setAttribute("aria-label", label); s.tabIndex = -1;
+  s.innerHTML = html;
+  document.body.append(s);
+  const pop = pushBack(() => s.close());
+  s.close = () => { if (!s.isConnected) return; pop(); s.remove(); onClose?.(); before?.focus?.({ preventScroll: true }); $$(".shade").forEach(x => x.refresh?.()); };
+  s.addEventListener("click", e => { if (e.target.closest("[data-close]")) s.close(); });
+  s.focus({ preventScroll: true });
+  return s;
+}
+
+/** Any number of choices: buttons with data-v inside root. */
+export const multi = root => root.addEventListener("click", e => { const b = e.target.closest("[data-v]"); if (b) { mark(b, !b.classList.contains("on")); buzz(); } });
+export const picked = root => $$(".on[data-v]", root).map(b => b.dataset.v);
 
 /** Single-choice group: buttons with data-v inside root. */
 export function choice(root, onPick, { optional = false } = {}) {
