@@ -1,183 +1,189 @@
-import os, secrets, datetime as dt, logging
+import base64
+import datetime as dt
+import hashlib
+import hmac
+import logging
+import os
 from zoneinfo import ZoneInfo
-from supabase import create_client
-from telegram import Update, WebAppInfo, MenuButtonWebApp, InlineKeyboardButton as B, InlineKeyboardMarkup as M
-from telegram.ext import Application, CommandHandler, MessageHandler, ContextTypes, filters
 
-logging.basicConfig(level=logging.INFO)
-E = os.environ
-TZ = ZoneInfo(E.get("TZ_NAME", "Asia/Tehran"))
-sb = create_client(E["SUPABASE_URL"], E["SUPABASE_SERVICE_KEY"])
-now = lambda: dt.datetime.now(TZ)
+from dotenv import load_dotenv
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, MenuButtonWebApp, Update, WebAppInfo
+from telegram.error import BadRequest, Forbidden, TelegramError
+from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
 
-QUESTIONS = [
-    "امروز چه چیزی باعث شد به من فکر کنی؟", "یه خاطره‌ی خوب از اولین دیدارمون رو تعریف کن.",
-    "اگه فردا یه روز کامل با هم آزاد بودیم، چی‌کار می‌کردیم؟", "چه چیزی از من هست که هیچ‌وقت بهم نگفتی دوستش داری؟",
-    "یه رؤیای مشترک که دوست داری با هم بهش برسیم چیه؟", "بهترین هدیه‌ای که تا حالا گرفتی چی بوده؟",
-    "چه آهنگی منو یاد تو میندازه؟", "یه عادت کوچیک من که دوستش داری؟",
-    "اگه می‌تونستیم فوری بریم یه شهر، کجا می‌رفتیم؟", "امروز از چی بیشتر خسته شدی و چه کمکی ازم می‌خوای؟",
-    "یه چیز جدید که دوست داری با هم امتحان کنیم؟", "بهترین لحظه‌ی هفته‌ی گذشته‌ات چی بود؟",
-    "چه چیزی تو رابطه‌مون بیشتر بهش افتخار می‌کنی؟", "یه جمله‌ی عاشقانه برای امروزم بگو.",
-]
-PHASES = [
-    (5, "🩸 پریود", "ممکنه خسته یا دردناک باشه. یه نوشیدنی گرم و یه پیام مهربون کمک می‌کنه."),
-    (13, "🌱 فولیکولار", "انرژی‌اش داره بالا میره؛ وقت خوبیه برای برنامه‌ریزی با هم."),
-    (16, "✨ تخمک‌گذاری", "معمولاً اجتماعی‌تر و پرانرژیه."),
-]
+from db import DB
+from logic import next_occurrence, phase_starts_today
+from texts import QUESTIONS, label, t
+
+load_dotenv()
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines contain the bot token
+log = logging.getLogger("bot")
+
+REQUIRED = ("BOT_TOKEN", "APP_URL", "SUPABASE_URL", "SUPABASE_SERVICE_KEY")
+TZ = ZoneInfo(os.getenv("TZ_NAME") or "Asia/Tehran")
+QUESTION_HOUR = int(os.getenv("QUESTION_HOUR") or 20)
+REMINDER_HOUR = int(os.getenv("REMINDER_HOUR") or 9)
+DEFAULT_LANG = os.getenv("DEFAULT_LANG") or "fa"
+APP_URL = (os.getenv("APP_URL") or "").rstrip("/")
 
 
-def phase(c):
-    L = int(c.get("len") or 28)
-    d = (now().date() - dt.date.fromisoformat(c["start"])).days
-    day = d % L + 1
-    for end, name, tip in PHASES:
-        if day <= end:
-            return day, L, name, tip
-    if day <= L - 5:
-        return day, L, "🌙 لوتئال", "انرژی ممکنه کمتر بشه؛ آرام و مهربون باش."
-    return day, L, "🍫 PMS", "حال‌وهواش ممکنه نوسان داشته باشه. صبر، خوراکی و بغل کمک می‌کنه."
+def now():
+    return dt.datetime.now(TZ)
 
 
-def member(tg_id):
-    r = sb.table("members").select("*").eq("tg_id", tg_id).execute().data
-    return r[0] if r else None
+def lang_of(row):
+    return row.get("lang") or DEFAULT_LANG
 
 
-def members_of(couple):
-    return sb.table("members").select("*").eq("couple", couple).execute().data
+def open_button(lang):
+    return InlineKeyboardMarkup([[InlineKeyboardButton(t(lang, "open"), web_app=WebAppInfo(APP_URL))]])
 
 
-def dname(m):
-    r = sb.table("docs").select("data").eq("couple", m["couple"]).eq("coll", "meta").eq("id", "u" + str(m["tg_id"])).execute().data
-    d = r[0]["data"] if r else {}
-    return d.get("nick") or d.get("name") or m["name"]
-
-
-def other(couple, tg_id):
-    return next((m for m in members_of(couple) if m["tg_id"] != int(tg_id)), None)
-
-
-def app_markup(code):
-    return M([[B("💞 باز کردن اپ", web_app=WebAppInfo(f"{E['APP_URL']}?c={code}"))]])
+async def send(bot, tg_id, text, photo=None, **kw):
+    """Sends to one person. False means a temporary failure; someone who blocked the bot counts as done."""
+    try:
+        if photo:
+            await bot.send_photo(tg_id, photo, caption=text[:1024], **kw)
+        else:
+            await bot.send_message(tg_id, text[:4096], **kw)
+    except (Forbidden, BadRequest) as e:
+        log.info("cannot message a user: %s", e)
+    except TelegramError as e:
+        log.warning("send failed, will retry if queued: %s", e)
+        return False
+    return True
 
 
 async def start(u: Update, c: ContextTypes.DEFAULT_TYPE):
-    user, row = u.effective_user, member(u.effective_user.id)
-    if c.args and not row:
-        code = c.args[0]
-        ms = members_of(code)
-        if not ms or len(ms) >= 2:
-            return await u.message.reply_text("کد دعوت معتبر نیست یا این زوج کامل شده.")
-        sb.table("members").insert({"tg_id": user.id, "couple": code, "name": user.first_name}).execute()
-        await c.bot.send_message(ms[0]["tg_id"], f"💞 {user.first_name} به شما وصل شد!")
-        row = member(user.id)
-    elif not row:
-        code = secrets.token_urlsafe(12)
-        sb.table("members").insert({"tg_id": user.id, "couple": code, "name": user.first_name}).execute()
-        row = member(user.id)
-        link = f"https://t.me/{E['BOT_USERNAME']}?start={code}"
-        await u.message.reply_text(f"این لینک رو فقط برای پارتنرت بفرست تا وصل بشید:\n{link}")
-    await c.bot.set_chat_menu_button(chat_id=user.id, menu_button=MenuButtonWebApp("💞 اپ", WebAppInfo(f"{E['APP_URL']}?c={row['couple']}")))
-    await u.message.reply_text("خوش اومدی! اپ رو از دکمه‌ی زیر باز کن.", reply_markup=app_markup(row["couple"]))
+    user, db = u.effective_user, c.bot_data["db"]
+    r = await db.rpc("bot_start", p_tg=user.id, p_name=user.first_name, p_code=c.args[0] if c.args else None)
+    lang = lang_of(r)
+    # Pairing first: a cosmetic failure below must not hide it.
+    if r["status"] == "joined":
+        await send(c.bot, r["partner"], t(r["partner_lang"] or DEFAULT_LANG, "partner_joined", name=r["name"]))
+    try:
+        await c.bot.set_chat_menu_button(user.id, MenuButtonWebApp(t(lang, "menu"), WebAppInfo(APP_URL)))
+    except TelegramError as e:
+        log.warning("menu button: %s", e)
+    if r["status"] != "ready":
+        await u.message.reply_text(t(lang, r["status"], name=r["partner_name"]))
+    if r["invite"]:
+        link = f"https://t.me/{c.bot.username}?start={r['invite']}"
+        await u.message.reply_text(t(lang, "invite", link=link))
+    await u.message.reply_text(t(lang, "ready", name=r["name"]), reply_markup=open_button(lang))
+    c.user_data["lang"] = lang
 
 
-async def text(u: Update, c: ContextTypes.DEFAULT_TYPE):
-    user, row = u.effective_user, member(u.effective_user.id)
-    if not row:
+async def answer(u: Update, c: ContextTypes.DEFAULT_TYPE):
+    since = (now().date() - dt.timedelta(days=1)).isoformat()  # last night's question can still be answered
+    r = await c.bot_data["db"].rpc("bot_answer", p_tg=u.effective_user.id, p_text=u.message.text, p_since=since)
+    if r["status"] != "both":
+        lang = c.user_data.get("lang", DEFAULT_LANG)
+        markup = open_button(lang) if r["status"] == "none" else None
+        await u.message.reply_text(t(lang, r["status"]), reply_markup=markup)
         return
-    day, cp = now().date().isoformat(), row["couple"]
-    if not sb.table("questions_sent").select("q").eq("couple", cp).eq("day", day).execute().data:
-        return
-    got = sb.table("answers").select("*").eq("couple", cp).eq("day", day).execute().data
-    if any(a["tg_id"] == user.id for a in got):
-        return
-    sb.table("answers").insert({"couple": cp, "day": day, "tg_id": user.id, "text": u.message.text}).execute()
-    await u.message.reply_text("✅ جوابت ثبت شد. وقتی پارتنرت هم جواب بده نشونت می‌دم.")
-    got = sb.table("answers").select("*").eq("couple", cp).eq("day", day).execute().data
-    if len(got) >= 2:
-        names = {m["tg_id"]: dname(m) for m in members_of(cp)}
-        msg = "💬 جواب‌های امروز:\n\n" + "\n\n".join(f"{names.get(a['tg_id'], '؟')}: {a['text']}" for a in got)
-        for m in members_of(cp):
-            await c.bot.send_message(m["tg_id"], msg)
+    for m in r["answers"]:
+        # One message per answer: two long answers together would pass Telegram's length limit.
+        await send(c.bot, m["tg_id"], t(lang_of(m), "answers"))
+        for a in r["answers"]:
+            await send(c.bot, m["tg_id"], f"{a['name']}: {a['text']}")
 
 
-def couples():
-    by = {}
-    for m in sb.table("members").select("*").execute().data:
-        by.setdefault(m["couple"], []).append(m)
-    return {k: v for k, v in by.items() if len(v) == 2}
+def outbox_text(lang, row):
+    d, kind = row["data"], row["kind"]
+    s = {k: str(v) if v is not None else "" for k, v in d.items()}
+    if kind == "status":
+        act = label(lang, d.get("act"))
+        return t(lang, kind, name=row["name"], emoji=s.get("emoji", ""), label=label(lang, d.get("label")),
+                 act=f" · {act}" if act else "")
+    text = t(lang, kind, **{"name": row["name"], "count": 1, "title": "", "text": "", "icon": "🎂", **s})
+    return f"{text}\n{s['text']}" if kind == "snap" and s.get("text") else text
 
 
-async def send_question(c: ContextTypes.DEFAULT_TYPE):
-    day = now().date()
-    q = QUESTIONS[day.toordinal() % len(QUESTIONS)]
-    for cp, ms in couples().items():
-        if sb.table("questions_sent").select("q").eq("couple", cp).eq("day", day.isoformat()).execute().data:
-            continue
-        sb.table("questions_sent").insert({"couple": cp, "day": day.isoformat(), "q": q}).execute()
-        for m in ms:
-            await c.bot.send_message(m["tg_id"], f"💌 سؤال امروز:\n\n{q}\n\nپیام بعدی‌ات جوابته. تا پارتنرت جواب نده، جوابت مخفی می‌مونه.")
+async def deliver(c: ContextTypes.DEFAULT_TYPE):
+    """Sends what the app queued. A row is removed only after it was handled, so restarts lose nothing."""
+    db = c.bot_data["db"]
+    for row in await db.rpc("bot_outbox"):
+        try:
+            photo = base64.b64decode(row["img"].split(",", 1)[1]) if row.get("img") else None
+            done = await send(c.bot, row["tg_id"], outbox_text(lang_of(row), row), photo)
+        except Exception:  # one malformed row must not block the queue
+            log.exception("dropping outbox row %s", row["id"])
+            done = True
+        if done:
+            await db.rpc("bot_ack", p_id=row["id"])
 
 
-async def reminders(c: ContextTypes.DEFAULT_TYPE):
-    today = now().date()
-    cps = couples()
-    for r in sb.table("docs").select("couple,data").eq("coll", "events").execute().data:
-        ms, e = cps.get(r["couple"]), r["data"]
-        if not ms:
-            continue
-        d = dt.date.fromisoformat(e["date"])
-        nxt = d.replace(year=today.year) if not (d.month == 2 and d.day == 29) else dt.date(today.year, 2, 28)
-        if nxt < today:
-            nxt = nxt.replace(year=today.year + 1)
-        n = (nxt - today).days
-        if n in (0, 1, 7):
-            txt = {0: "امروزه!", 1: "فردا!", 7: "یک هفته دیگه."}[n]
-            for m in ms:
-                await c.bot.send_message(m["tg_id"], f"🗓️ {e.get('icon', '🎂')} {e['title']} {txt}")
-    for r in sb.table("docs").select("couple,id,data").eq("coll", "cycle").execute().data:
-        e, ms = r["data"], cps.get(r["couple"])
-        if not ms or e.get("share") is False or not e.get("start"):
-            continue
-        day, L, name, tip = phase(e)
-        if day in (1, 14, L - 4):
-            for m in ms:
-                if str(m["tg_id"]) != r["id"]:
-                    await c.bot.send_message(m["tg_id"], f"{name}\n{tip}\n(تخمینی است، نه توصیه پزشکی)")
-
-
-async def poll(c: ContextTypes.DEFAULT_TYPE):
-    last = c.bot_data["last"]
-    rows = sb.table("docs").select("couple,coll,id,data,updated_at").in_("coll", ["miss", "status"]).gt("updated_at", last).order("updated_at").execute().data
+def reminder_messages(rows, today):
+    """(tg_id, text) for every reminder due today."""
     for r in rows:
-        c.bot_data["last"] = r["updated_at"]
-        p = other(r["couple"], r["id"])
-        me = member(int(r["id"]))
-        if not p or not me:
-            continue
         d = r["data"]
-        if r["coll"] == "miss":
-            t = c.bot_data.setdefault("miss_t", {})
-            if (now().timestamp() - t.get(r["id"], 0)) < 300:
-                continue
-            t[r["id"]] = now().timestamp()
-            await c.bot.send_message(p["tg_id"], f"🥺 {dname(me)} الان دلتنگته! (امروز {d.get('count', 1)} بار)")
-        else:
-            extra = f" · {d['act']}" if d.get("act") else ""
-            note = f"\n📝 {d['note']}" if d.get("note") else ""
-            await c.bot.send_message(p["tg_id"], f"{d.get('emoji', '')} {dname(me)}: {d.get('label', '')}{extra}{note}")
+        try:
+            if r["coll"] == "events":
+                o = next_occurrence(d, today)
+                n = (o - today).days if o else None
+                if n not in (0, 1, 7):
+                    continue
+                owner = next((m for m in r["members"] if r["id"] == f"bday_{m['tg_id']}"), None)
+                for m in r["members"]:
+                    lang = lang_of(m)
+                    title = t(lang, "bday", name=owner["name"]) if owner else d["title"]
+                    yield m["tg_id"], t(lang, f"in{n}", icon=d.get("icon") or "🎂", title=title)
+            else:
+                key = phase_starts_today(d, today) if d.get("start") else None
+                owner = next((m for m in r["members"] if str(m["tg_id"]) == r["id"]), None)
+                if not key or not owner:
+                    continue
+                for m in r["members"]:
+                    if m is not owner:
+                        lang = lang_of(m)
+                        yield m["tg_id"], t(lang, key, name=owner["name"]) + "\n" + t(lang, "estimate")
+        except (KeyError, ValueError, TypeError) as e:
+            log.warning("skipping bad %s row: %s", r["coll"], e)
+
+
+async def daily(c: ContextTypes.DEFAULT_TYPE):
+    """Runs every few minutes; the database hands each day's work out once, so restarts neither skip nor repeat."""
+    db, at = c.bot_data["db"], now()
+    today = at.date()
+    if at.hour >= REMINDER_HOUR:
+        for tg_id, text in reminder_messages(await db.rpc("bot_reminders", p_day=today.isoformat()) or [], today):
+            await send(c.bot, tg_id, text)
+    if at.hour >= QUESTION_HOUR:
+        fa, en = QUESTIONS[today.toordinal() % len(QUESTIONS)]
+        for m in await db.rpc("bot_question", p_day=today.isoformat(), p_q=fa):
+            await send(c.bot, m["tg_id"], t(lang_of(m), "question", q=en if lang_of(m) == "en" else fa))
+
+
+async def on_error(update, c: ContextTypes.DEFAULT_TYPE):
+    log.error("unhandled error", exc_info=c.error)
+
+
+async def setup(app: Application):
+    db = app.bot_data["db"] = DB(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
+    # The database verifies Mini App users with this derived key. It cannot control the bot.
+    secret = hmac.new(b"WebAppData", os.environ["BOT_TOKEN"].encode(), hashlib.sha256).hexdigest()
+    await db.rpc("bot_setup", p_secret=secret, p_username=app.bot.username)
+
+
+async def shutdown(app: Application):
+    if "db" in app.bot_data:
+        await app.bot_data["db"].close()
 
 
 def main():
-    app = Application.builder().token(E["BOT_TOKEN"]).build()
-    app.bot_data["last"] = dt.datetime.now(dt.timezone.utc).isoformat()
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text))
-    jq = app.job_queue
-    jq.run_daily(send_question, dt.time(int(E.get("QUESTION_HOUR", 20)), 0, tzinfo=TZ))
-    jq.run_daily(reminders, dt.time(int(E.get("REMINDER_HOUR", 9)), 0, tzinfo=TZ))
-    jq.run_repeating(poll, interval=15, first=10)
-    app.run_polling()
+    missing = [k for k in REQUIRED if not os.getenv(k)]
+    if missing:
+        raise SystemExit("Missing environment variables: " + ", ".join(missing))
+    app = Application.builder().token(os.environ["BOT_TOKEN"]).post_init(setup).post_shutdown(shutdown).build()
+    private = filters.ChatType.PRIVATE
+    app.add_handler(CommandHandler(["start", "invite"], start, filters=private & filters.UpdateType.MESSAGE))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & private & filters.UpdateType.MESSAGE, answer))
+    app.add_error_handler(on_error)
+    app.job_queue.run_repeating(deliver, interval=5, first=3)
+    app.job_queue.run_repeating(daily, interval=300, first=10)
+    app.run_polling(allowed_updates=["message"])
 
 
 if __name__ == "__main__":

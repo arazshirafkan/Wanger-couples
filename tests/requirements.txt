@@ -1,0 +1,3 @@
+-r ../bot/requirements.txt
+psycopg[binary]
+pytest

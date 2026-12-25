@@ -1,5 +1,67 @@
-# Couples app (Telegram Mini App + bot)
-- web/       Mini App (static page) -> Cloudflare Pages / Netlify
-- bot/       Python bot -> Railway / Fly.io / VPS (env vars come from the host, never from git)
-- supabase/  schema.sql -> run once in the Supabase SQL Editor
-Secrets (BOT_TOKEN, SUPABASE_SERVICE_KEY) live only in the host's environment settings.
+<div dir="rtl">
+
+# ما — اپ زوج‌ها (مینی‌اپ تلگرام + ربات)
+
+حال‌وهوا، یادداشت، عکس فوری، دفترچه‌ی خاطرات، روزشمار، چرخه‌ی قاعدگی و سؤال روزانه؛ فارسی و انگلیسی، تقویم شمسی و میلادی، تم روشن و تیره.
+
+| پوشه | کار |
+|---|---|
+| `web/` | مینی‌اپ؛ صفحه‌ی استاتیک بدون مرحله‌ی build ← Cloudflare Pages یا Netlify |
+| `bot/` | ربات پایتون ← Railway، Fly.io یا VPS |
+| `supabase/schema.sql` | جدول‌ها و توابع دیتابیس |
+| `tests/` | تست‌ها و سرور محلی |
+
+## راه‌اندازی
+
+۱. **دیتابیس:** کل `supabase/schema.sql` را در SQL Editor سوپابیس اجرا کن. اجرای دوباره بی‌خطر است؛ بعد از هر به‌روزرسانی هم همین کار را بکن.
+
+۲. **وب:** پوشه‌ی `web/` را منتشر کن (build command خالی، output directory برابر `web`). آدرس پروژه و کلید **publishable** در `web/config.js` است.
+
+۳. **ربات:** در [BotFather](https://t.me/BotFather) ربات بساز، متغیرهای `bot/.env.example` را در تنظیمات هاست بگذار و با ریشه‌ی `bot/` اجرا کن:
+
+<div dir="ltr">
+
+```sh
+cd bot && pip install -r requirements.txt && python bot.py
+```
+
+</div>
+
+ربات باید **یک بار اجرا شود** تا مینی‌اپ کار کند، چون کلید تأیید امضای تلگرام را خودش در دیتابیس می‌گذارد. اگر توکن را عوض کردی، ربات را دوباره اجرا کن. همیشه فقط یک نسخه از ربات روشن باشد.
+
+۴. در تلگرام به ربات `/start` بده، لینک دعوت را برای پارتنرت بفرست و اپ را باز کن.
+
+## امنیت
+
+- هویت کاربر از `initData` امضاشده‌ی تلگرام می‌آید و داخل دیتابیس بررسی می‌شود. دانستن هیچ لینکی دسترسی نمی‌دهد.
+- کلید عمومی فقط توابع `app_*` را می‌تواند صدا بزند؛ هیچ جدولی مستقیم در دسترس نیست.
+- لینک دعوت یک‌بارمصرف است و ۷ روز اعتبار دارد.
+- چرخه‌ای که صاحبش به اشتراک نگذاشته، اصلاً به گوشی پارتنر فرستاده نمی‌شود.
+- `BOT_TOKEN` و `SUPABASE_SERVICE_KEY` فقط در تنظیمات هاست می‌مانند، نه در `web/` و نه در git.
+
+## توسعه
+
+پیش‌نمایش بدون تلگرام و سرور:
+
+<div dir="ltr">
+
+```sh
+python -m http.server -d web 8000   # http://localhost:8000/?demo
+```
+
+</div>
+
+تست‌ها. **هشدار:** اسکیمای `public` دیتابیسِ تست پاک می‌شود؛ هرگز آدرس دیتابیس اصلی را نده.
+
+<div dir="ltr">
+
+```sh
+pip install -r tests/requirements.txt
+TEST_DATABASE_URL=postgresql://postgres@localhost/throwaway python -m pytest tests
+```
+
+</div>
+
+منطق تاریخ در `web/js/dates.js` و `bot/logic.py` تکرار شده و یک تست برابر بودنشان را چک می‌کند.
+
+</div>
