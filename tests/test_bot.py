@@ -25,7 +25,7 @@ def test_languages():
     build = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(build)
     out = build.outputs()
-    assert len(out) == 26 and all(path.read_text("utf-8") == text for path, text in out.items())
+    assert len(out) == 28 and all(path.read_text("utf-8") == text for path, text in out.items())
     assert set(texts.TEXTS) == set(build.LANGS)
     web = "".join(p.read_text("utf-8") for p in (ROOT / "web/js").glob("*.js"))
     keys = json.loads((ROOT / "web/lang/en.json").read_text("utf-8"))

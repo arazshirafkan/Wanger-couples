@@ -1,11 +1,35 @@
-"""Splits i18n/<lang>.json, the only place to edit texts, into web/lang and bot/lang.  Run: python i18n/build.py"""
+"""Splits i18n/<lang>.json, the only place to edit texts, into web/lang and bot/lang, and writes the public legal pages.  Run: python i18n/build.py"""
+import html
 import json
 import re
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+NAMES = "English|فارسی|العربية|Türkçe|Español|Français|Deutsch|Русский|Português|हिन्दी|中文|日本語|한국어".split("|")
 LANGS = "en fa ar tr es fr de ru pt hi zh ja ko".split()
+
+
+def legal(src, key, text):
+    """A public page without scripts, in all languages: Google and the app stores ask for its address."""
+    e = html.escape
+    links = " ".join(f'<a href="#{l}" lang="{l}">{n}</a>' for l, n in zip(LANGS, NAMES))
+    parts = "\n".join(f'<section id="{l}" lang="{l}" dir="{"rtl" if l in ("fa", "ar") else "ltr"}"><h1>{e(t[key])}</h1><p class="pre">{e(text(t))}</p></section>'
+                      for l, t in src.items())
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{e(src["en"]["app"])} · {e(src["en"][key])}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="icons/192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body><main class="legal"><nav>{links}</nav>
+{parts}
+<p><a href="./">{e(src["en"]["app"])}</a></p></main></body>
+</html>
+"""
 
 
 def outputs():
@@ -28,6 +52,8 @@ def outputs():
         web = {k: t[k] for k in keys if not k.startswith("b_") and not re.fullmatch(r"q\d+", k)}
         for name, data in (("web", web), ("bot", bot)):
             out[ROOT / name / "lang" / f"{lang}.json"] = json.dumps(data, ensure_ascii=False, indent=0) + "\n"
+    out[ROOT / "web/privacy.html"] = legal(src, "privacy", lambda t: t["privacyText"] + "\n\n" + t["privacyMore"])
+    out[ROOT / "web/terms.html"] = legal(src, "terms", lambda t: t["termsText"])
     return out
 
 

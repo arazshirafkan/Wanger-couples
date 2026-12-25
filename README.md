@@ -13,7 +13,7 @@
 | پوشه | کار |
 |---|---|
 | `web/` | اپ؛ صفحه‌ی استاتیک بدون مرحله‌ی build ← Cloudflare Pages یا Netlify |
-| `bot/` | ربات پایتون برای اعلان‌های تلگرام و وب، یادآوری و سؤال روزانه ← Railway، Fly.io یا VPS |
+| `bot/` | ربات پایتون برای اعلان‌های تلگرام و وب، یادآوری و سؤال روزانه ← Railway، Fly.io یا VPS (با `Dockerfile` یا `Procfile`) |
 | `supabase/schema.sql` | جدول‌ها و توابع دیتابیس |
 | `i18n/` | متن‌های ۱۳ زبان (تنها جای ویرایش متن‌ها) |
 | `tests/` | تست‌ها و سرور محلی |
@@ -27,6 +27,7 @@
 ۳. **ورود گوگل** (بدون این مرحله هیچ‌کس نمی‌تواند وارد شود):
 
 - در [Google Cloud Console](https://console.cloud.google.com/auth/clients) یک OAuth client از نوع **Web application** بساز و این را در Authorized redirect URIs بگذار: `https://YOUR-PROJECT.supabase.co/auth/v1/callback`
+- در صفحه‌ی Branding همان‌جا، آدرس `privacy.html` و `terms.html` سایت را بگذار. این دو صفحه عمومی‌اند و از `i18n/` ساخته می‌شوند.
 - در بخش Audience اپ را **Publish** کن؛ در حالت Testing فقط کاربران آزمایشی وارد می‌شوند.
 - در سوپابیس، Authentication ← Sign In / Providers ← **Google** را روشن کن و Client ID و Client Secret را وارد کن. بقیه‌ی روش‌ها (از جمله Email) را خاموش کن.
 - در Authentication ← URL Configuration، مقدار **Site URL** را `https://YOUR-SITE/` و **Redirect URLs** را `https://YOUR-SITE/**` بگذار.

@@ -101,3 +101,5 @@ input:not([type=checkbox],[type=search]),textarea{width:100%;background:var(--fi
 .float{animation:f 4s ease-in-out infinite alternate}@keyframes f{to{transform:translateY(8px)}}
 @media(max-width:350px){.three .tile{padding:10px 6px;font-size:14px}.split{grid-template-columns:1fr}h1{font-size:24px}}
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition:none!important}.spin{animation:none}}
+/* public legal pages: the language in the address is shown, English without one */
+.legal{max-width:680px;margin:auto;padding:20px 20px 60px}.legal nav{all:unset;display:flex;flex-wrap:wrap;gap:6px 16px;margin-bottom:24px}.legal a{color:var(--acc);font-weight:700;padding:6px 0}.legal h1{margin-bottom:14px}.legal section{display:none}.legal section:target,.legal:not(:has(:target)) #en{display:block}.legallinks a{color:inherit}

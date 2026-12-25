@@ -12,6 +12,7 @@ export function langSheet(done) {
   choice($("#ll", s), async v => { if (await attempt(() => setLang(v, true))) { applyPrefs(); s.close(); done(); } });
 }
 const langButton = () => `<button class="pill lang" id="lg" aria-label="${t("lang")}">${icon("globe")} ${LANGS.find(l => l[0] === prefs.lang)[1]}</button>`;
+const legal = () => `<p class="mute small legallinks">${["privacy", "terms"].map(k => `<a href="${k}.html#${prefs.lang}" target="_blank" rel="noopener">${t(k)}</a>`).join(" · ")}</p>`;
 const google = label => `<button class="btn google" id="go">${GOOGLE} ${label}</button>`;
 
 /** Resolves when this person has an account. Google refuses to sign people in inside Telegram, so there it opens the browser. */
@@ -33,7 +34,7 @@ export function loginView(tgUser) {
     const draw = () => {
       $("#app").innerHTML = `<div class="ob hero">${langButton()}${art.hero()}<h1>${t("heroTitle")}</h1><p class="mute">${t("heroSub")}</p>${google(t("google"))}${waiting
         ? `<div class="wait"><div class="spin"></div><p>${t("googleWait")}</p></div><p class="mute small">${t("googleHint")}</p><button class="btn text" id="cp">${t("copyLink")}</button>`
-        : `<p class="mute small">${t("googleWhy")}</p>`}</div>`;
+        : `<p class="mute small">${t("googleWhy")}</p>${legal()}`}</div>`;
       $("#lg").onclick = () => langSheet(draw);
       $("#go").onclick = go;
       if (waiting) $("#cp").onclick = () => copy(url());
@@ -48,7 +49,7 @@ export async function browserPage() {
     const draw = () => { $("#app").innerHTML = `<div class="ob hero">${langButton()}${art.hero()}${body()}</div>`; $("#lg").onclick = () => langSheet(draw); wire(); };
     draw();
   };
-  if (!signedIn()) return page(() => `<h1>${t("heroTitle")}</h1><p class="mute">${t("googleWhy")}</p>${google(t("google"))}`, () => { $("#go").onclick = signIn; });
+  if (!signedIn()) return page(() => `<h1>${t("heroTitle")}</h1><p class="mute">${t("googleWhy")}</p>${google(t("google"))}${legal()}`, () => { $("#go").onclick = signIn; });
   let r;
   try { await load(); r = await linkCode(); } catch (e) {
     if (e.message === "google_required") { await signOut(); return browserPage(); }
