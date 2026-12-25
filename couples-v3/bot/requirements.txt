@@ -1,0 +1,4 @@
+python-telegram-bot[job-queue]>=21,<22
+supabase>=2.9
+jdatetime>=5,<6
+tzdata

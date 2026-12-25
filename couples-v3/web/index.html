@@ -1,0 +1,203 @@
+<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>ما دو نفر</title>
+<meta name="claude:search" content="اپ فارسی زوج‌ها با تقویم شمسی: سیکل و علائم، مود، دیاری خصوصی یا مشترک، رویدادها و چند تم رنگی. نسخه نمایشی داده‌ای ذخیره نمی‌کند.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://telegram.org https://cdn.jsdelivr.net; style-src 'unsafe-inline'; connect-src https://*.supabase.co; img-src data:">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<style>
+:root{--acc:#c98cf0;--bg:#f6f1fa;--card:#fff;--ink:#211b26;--mute:#857c8d;--ring:#e7deee;--p:#ff7d8a;--f:#5fd4cc;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#141117;--card:#231e28;--ink:#f3eef7;--mute:#a69cae;--ring:#342c3a;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#141117;--card:#231e28;--ink:#f3eef7;--mute:#a69cae;--ring:#342c3a;color-scheme:dark}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font-family:Vazirmatn,Tahoma,sans-serif}
+main{max-width:480px;margin:auto;padding:14px}
+.card{background:var(--card);border-radius:22px;padding:16px;margin-bottom:12px;text-align:center}
+button{font:inherit;cursor:pointer;border:1px solid var(--acc);background:none;color:var(--acc);border-radius:999px;padding:10px 16px}
+button.on{background:var(--acc);color:#fff}
+.ring{width:270px;height:270px;border-radius:50%;margin:8px auto;padding:22px;cursor:pointer}
+.in{background:var(--bg);border-radius:50%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+.big{font-size:22px;font-weight:700}.mute{color:var(--mute);font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:10px}
+.grid button{padding:0;height:40px;border:2px solid transparent;color:var(--ink);border-radius:50%}
+.grid .per{background:var(--p);color:#fff}.grid .pred{border:2px dashed var(--p)}.grid .fert{background:var(--f);color:#111}.grid .today{border:2px solid var(--acc)}.grid button:disabled{opacity:.55}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 4px}
+.row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;align-items:center;margin-top:10px}
+input,textarea,select{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--ring);border-radius:14px;padding:11px;margin:6px 0}
+.sw{width:34px;height:34px;padding:0;border:3px solid var(--card);outline:1px solid var(--mute)}
+</style></head><body><main id="m">در حال بارگذاری…</main>
+<script>
+const SB_URL="PASTE_SUPABASE_URL",SB_KEY="PASTE_SUPABASE_ANON_KEY";
+const DEMO=SB_URL.startsWith("PASTE"),$=s=>document.querySelector(s),DAY=864e5;
+const SYM=["درد شکم","سردرد","خستگی","نفخ","حساسیت سینه","جوش","کمردرد","تغییر خلق","بی‌خوابی","میل به شیرینی"];
+const THEMES={"#c98cf0":"بنفش","#f0706b":"مرجانی","#2bb3a3":"فیروزه‌ای","#4a90d9":"آبی","#e0679f":"صورتی"};
+let sb,me,couple=null,tracks=DEMO,recs=[],syms={},share=false,view="home",month,pick=null,partner=null;
+const key=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const date=k=>new Date(k+"T12:00"),add=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const today=()=>date(key(new Date())),diff=(a,b)=>Math.round((a-b)/DAY);
+const fa=(d,o)=>new Intl.DateTimeFormat("fa-IR-u-ca-persian",o).format(d),num=n=>n.toLocaleString("fa-IR");
+const jday=d=>+new Intl.DateTimeFormat("en-US-u-ca-persian",{day:"numeric"}).format(d);
+const save=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}},read=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+function theme(c){if(THEMES[c]){document.documentElement.style.setProperty("--acc",c);save("acc",c)}}
+function fail(r){if(r&&r.error){alertBox("ذخیره نشد. دوباره تلاش کن.");return true}return false}
+function alertBox(t){const e=document.createElement("div");e.className="card";e.textContent=t;$("#m").prepend(e)}
+function length(){const g=[];for(let i=1;i<recs.length;i++){const n=diff(date(recs[i]),date(recs[i-1]));if(n>=15&&n<=60)g.push(n)}const l=g.slice(-6);return l.length?Math.round(l.reduce((a,b)=>a+b)/l.length):28}
+function mark(d){
+  const k=key(d),L=length();if(!recs.length)return "";
+  for(const s of recs){const n=diff(d,date(s));if(n>=0&&n<5&&d<=today())return "per"}
+  const n=diff(d,date(recs[recs.length-1]));if(n<0)return "";
+  const c=n%L,ov=L-14;
+  if(n>=L&&c<5&&d>today())return "pred";
+  return d>=today()&&c+1>=ov-4&&c+1<=ov+1?"fert":"";
+}
+function home(){
+  if(!tracks){const P={menstruation:"پریود",follicular:"فولیکولار",fertile_window_estimate:"بازه باروری",luteal:"لوتئال",unknown:"نامشخص"};
+    return (partner?'<div class="card"><div class="mute">فاز تخمینی پارتنر</div><div class="big">'+(P[partner.phase]||"")+'</div></div>':"")+'<div class="card"><p>می‌خوای سیکل قاعدگی خودت رو ثبت کنی؟</p><button id="opt">بله، فعالش کن</button></div>'}
+  const L=length(),last=recs[recs.length-1];let title="اولین روز آخرین پریودت رو ثبت کن",n=0;
+  if(last){n=diff(today(),date(last))+1;title=n>L?num(n-L)+" روز تأخیر (تخمینی)":n<=5?"روز "+num(n)+" پریود":num(L-n+1)+" روز تا پریود بعدی (تخمینی)"}
+  const at=x=>Math.max(0,Math.min(100,x/L*100))+"%",ov=L-14;
+  const g="conic-gradient(var(--p) 0 "+at(5)+",var(--ring) 0 "+at(ov-5)+",var(--f) 0 "+at(ov+1)+",var(--ring) 0)";
+  return '<div class="card"><div class="ring" id="open" role="button" aria-label="باز کردن تقویم" style="background:'+g+'"><div class="in"><div class="mute">'+fa(today(),{weekday:"long",day:"numeric",month:"long"})+'</div><div class="big">'+title+'</div>'+(n?'<div>روز '+num(n)+' چرخه</div>':"")+'<button id="start">شروع پریود</button></div></div><div class="mute"><i class="dot" style="background:var(--p)"></i>پریود<i class="dot" style="background:var(--f)"></i>باروری تخمینی</div></div>'+
+  '<div class="card"><button id="open2">📅 تقویم و ثبت علائم</button>'+(couple?'<div class="row"><button id="share" class="'+(share?"on":"")+'">اشتراک فاز با پارتنر: '+(share?"روشن":"خاموش")+'</button></div>':"")+'<p class="mute">همه فازها و پیش‌بینی‌ها تخمینی‌اند و جای نظر پزشک یا روش پیشگیری نیستند.</p></div>';
+}
+function calendar(){
+  let first=month;while(jday(first)!==1)first=add(first,-1);
+  let h='<div class="card"><div class="row" style="justify-content:space-between"><button id="prev">قبلی</button><b>'+fa(first,{month:"long",year:"numeric"})+'</b><button id="next">بعدی</button></div><div class="grid">'+["ش","ی","د","س","چ","پ","ج"].map(x=>'<span class="mute">'+x+'</span>').join("")+"<span></span>".repeat((first.getDay()+1)%7);
+  let d=first;do{const k=key(d);h+='<button data-d="'+k+'" class="'+mark(d)+(k===key(today())?" today":"")+(k===pick?" on":"")+'"'+(d>today()?" disabled":"")+'>'+num(jday(d))+(syms[k]?"•":"")+'</button>';d=add(d,1)}while(jday(d)!==1);
+  h+='</div><p class="mute">خط‌چین: پریود پیش‌بینی‌شده · سبزآبی: باروری تخمینی</p></div>';
+  if(pick){const s=syms[pick]||[];h+='<div class="card"><b>'+fa(date(pick),{day:"numeric",month:"long"})+'</b><div class="row"><button id="tog">'+(recs.includes(pick)?"حذف شروع پریود":"پریود از این روز شروع شد")+'</button></div><div class="row">'+SYM.map((x,i)=>'<button data-s="'+i+'" class="'+(s.includes(x)?"on":"")+'">'+x+'</button>').join("")+'</div></div>'}
+  return h+'<div class="card"><button id="back">بازگشت</button></div>';
+}
+async function toggleStart(k){
+  const has=recs.includes(k);
+  if(!DEMO){const r=has?await sb.from("cycle_records").delete().eq("user_id",me).eq("period_start",k):await sb.from("cycle_records").insert({user_id:me,period_start:k,cycle_length:length()});if(fail(r))return}
+  recs=has?recs.filter(x=>x!==k):[...recs,k].sort();render();
+}
+async function toggleSym(x){
+  const s=syms[pick]||[],n=s.includes(x)?s.filter(y=>y!==x):[...s,x];
+  if(!DEMO&&fail(await sb.from("cycle_symptoms").upsert({user_id:me,day:pick,symptoms:n})))return;
+  if(n.length)syms[pick]=n;else delete syms[pick];render();
+}
+const MOODS=[["😍","عاشق"],["😄","خوشحال"],["😌","آروم"],["😴","خسته"],["😢","ناراحت"],["😤","عصبی"],["🥺","دلتنگ"],["🤗","نیاز به بغل"]];
+let tab="cycle",moods=[],diary=[],events=[],moodShare=false,mood=0;
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+async function loadExtra(){
+  if(DEMO)return;await loadPrefs();if(!couple)return;
+  const [m,d,e,c]=await Promise.all([
+    sb.from("mood_updates").select("user_id,emoji,label,note,created_at").eq("couple_id",couple).order("created_at",{ascending:false}).limit(20),
+    sb.from("diary_entries").select("id,author_id,visibility,title,body,created_at").order("created_at",{ascending:false}).limit(500),
+    sb.from("events").select("id,created_by,title,event_date").eq("couple_id",couple),
+    sb.from("sharing_consents").select("granted").eq("user_id",me).eq("couple_id",couple).eq("scope","mood").maybeSingle()]);
+  if(m.error||d.error||e.error||c.error)throw 0;
+  moods=m.data;diary=d.data;events=e.data;moodShare=!!(c.data&&c.data.granted);await load3();
+}
+const MD=new Intl.DateTimeFormat("fa-IR-u-ca-persian",{month:"numeric",day:"numeric"}),md=d=>MD.format(d);
+function until(k){const t=md(date(k));for(let i=0;i<1500;i++)if(md(add(today(),i))===t)return i;return 0}
+function extra(){
+  if(tab==="set")return settingsView();
+  if(tab==="us"&&(DEMO||couple))return usView();
+  if(!DEMO&&!couple)return '<div class="card">برای این بخش اول تو ربات /invite رو بزن.</div>';
+  const del=(t,id)=>'<button data-del="'+t+':'+esc(id)+'">حذف</button>';
+  if(tab==="mood")return '<div class="card"><button id="ms" class="'+(moodShare?"on":"")+'">نمایش مود من به پارتنر: '+(moodShare?"روشن":"خاموش")+'</button><div class="row">'+MOODS.map((x,i)=>'<button data-m="'+i+'" class="'+(i===mood?"on":"")+'">'+x[0]+" "+x[1]+'</button>').join("")+'</div><input id="note" maxlength="500" placeholder="یادداشت (اختیاری)"><button id="sendm">ثبت مود</button></div>'+
+    moods.map(x=>'<div class="card"><div class="mute">'+(x.user_id===me?"من":"پارتنر")+" · "+fa(new Date(x.created_at),{day:"numeric",month:"long"})+'</div><div class="big">'+esc(x.emoji)+" "+esc(x.label)+'</div>'+esc(x.note)+'</div>').join("");
+  if(tab==="diary")return '<div class="card"><input id="dt" maxlength="120" placeholder="عنوان خاطره"><textarea id="db" maxlength="5000" rows="4" placeholder="بنویس…"></textarea><select id="dv"><option value="private">خصوصی (فقط من)</option><option value="shared">مشترک با پارتنر</option></select><button id="sendd">ذخیره</button></div>'+
+    diary.map(x=>'<div class="card"><div class="mute">'+(x.visibility==="private"?"🔒 خصوصی":"مشترک")+" · "+fa(new Date(x.created_at),{day:"numeric",month:"long"})+'</div><b>'+esc(x.title)+'</b><p>'+esc(x.body)+'</p>'+(x.author_id===me?del("diary_entries",x.id):"")+'</div>').join("");
+  return '<div class="card"><input id="et" maxlength="80" placeholder="مثلاً سالگرد ما"><input id="ed" type="date"><button id="sende">افزودن (هر سال تکرار می‌شه)</button></div>'+
+    events.map(x=>({...x,n:until(x.event_date)})).sort((a,b)=>a.n-b.n).map(x=>'<div class="card"><b>'+esc(x.title)+'</b><div class="mute">'+fa(date(x.event_date),{day:"numeric",month:"long"})+'</div><div class="big">'+(x.n?num(x.n)+" روز مونده":"امروزه! 🎉")+'</div>'+(x.created_by===me?del("events",x.id):"")+'</div>').join("");
+}
+async function create(t,row,list){
+  if(DEMO){list.unshift({...row,id:String(Math.random()),created_at:new Date().toISOString()});return render()}
+  if(fail(await sb.from(t).insert(row)))return;await loadExtra();render();
+}
+function wireExtra(){
+  wire3();
+  const on=(id,f)=>{const e=$("#"+id);if(e)e.onclick=f},v=id=>$("#"+id).value.trim();
+  document.querySelectorAll("[data-t]").forEach(b=>b.onclick=async()=>{tab=b.dataset.t;view=tab==="cycle"?"home":"extra";render();try{await loadExtra();if(tab!=="cycle")render()}catch(e){alertBox("بارگذاری نشد.")}});
+  document.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{mood=+b.dataset.m;document.querySelectorAll("[data-m]").forEach(x=>x.classList.toggle("on",x===b))});
+  on("ms",async()=>{if(!DEMO&&fail(await sb.rpc("set_consent",{p_couple:couple,p_scope:"mood",p_granted:!moodShare})))return;moodShare=!moodShare;render()});
+  on("sendm",()=>create("mood_updates",{couple_id:couple,user_id:me,emoji:MOODS[mood][0],label:MOODS[mood][1],note:v("note")},moods));
+  on("sendd",()=>{if(v("dt"))create("diary_entries",{couple_id:couple,author_id:me,title:v("dt"),body:v("db"),visibility:v("dv")},diary)});
+  on("sende",()=>{if(v("et")&&v("ed"))create("events",{couple_id:couple,created_by:me,title:v("et"),event_date:v("ed")},events)});
+  document.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{
+    if(b.textContent==="حذف"){b.textContent="مطمئنی؟ دوباره بزن";return}
+    const [t,id]=b.dataset.del.split(":");
+    if(!DEMO&&fail(await sb.from(t).delete().eq("id",id)))return;
+    diary=diary.filter(x=>x.id!==id);events=events.filter(x=>x.id!==id);render()});
+}
+const QS=["امروز چی باعث شد به من فکر کنی؟","یه خاطره خوب از اولین دیدارمون؟","اگه فردا کامل آزاد بودیم چی‌کار می‌کردیم؟","چی از من دوست داری که نگفتی؟","یه رؤیای مشترک؟","بهترین لحظه هفته‌ات چی بود؟","چه آهنگی منو یادت میاره؟","یه چیز جدید که با هم امتحان کنیم؟","امروز چه کمکی ازم می‌خوای؟","به چی تو رابطه‌مون افتخار می‌کنی؟"];
+let prefs={reminders:true,quiet_start:23,quiet_end:9},miss=[],question=null,answers=[],comfort=[],exported="";
+async function loadPrefs(){const r=await sb.from("profiles").select("reminders,quiet_start,quiet_end").eq("id",me).single();if(r.data)prefs=r.data}
+async function load3(){
+  const [t,q,c]=await Promise.all([sb.rpc("local_today"),sb.rpc("open_question",{p_couple:couple}),sb.from("comfort_notes").select("user_id,body").eq("couple_id",couple)]);
+  if(t.error||q.error||c.error)throw 0;comfort=c.data;question=q.data[0]||null;
+  const [m,a]=await Promise.all([sb.from("miss_daily").select("user_id,taps").eq("couple_id",couple).eq("day",t.data),
+    question?sb.from("answers").select("user_id,body").eq("couple_id",couple).eq("day",question.q_day):{data:[]}]);
+  miss=m.data||[];answers=a.data||[];
+}
+function usView(){
+  const taps=mine=>miss.filter(x=>(x.user_id===me)===mine).reduce((s,x)=>s+x.taps,0);
+  const qid=question?question.q_id:0,my=answers.find(x=>x.user_id===me),their=answers.find(x=>x.user_id!==me);
+  const myc=comfort.find(x=>x.user_id===me),thc=comfort.find(x=>x.user_id!==me);
+  const old=diary.filter(x=>{const d=new Date(x.created_at);return md(d)===md(today())&&diff(today(),d)>300});
+  return '<div class="card"><button id="miss">دلم برات تنگ شده 🥺</button><p class="mute">امروز: من '+num(taps(true))+" بار · پارتنر "+num(taps(false))+' بار</p></div>'+
+  '<div class="card"><div class="mute">سؤال امروز</div><b>'+QS[qid%QS.length]+'</b>'+(my?'<p>من: '+esc(my.body)+'</p><p>'+(their?"پارتنر: "+esc(their.body):"منتظر جواب پارتنر…")+'</p>':'<textarea id="ans" maxlength="2000" placeholder="تا هر دو جواب ندید مخفی می‌مونه"></textarea><button id="senda">ثبت جواب</button>')+'</div>'+
+  (thc&&thc.body?'<div class="card"><div class="mute">چی حال پارتنرت رو بهتر می‌کنه</div><p>'+esc(thc.body)+'</p></div>':"")+
+  '<div class="card"><div class="mute">چی حال منو بهتر می‌کنه (پارتنرت می‌بینه)</div><textarea id="cf" maxlength="500">'+esc(myc?myc.body:"")+'</textarea><button id="savec">ذخیره</button></div>'+
+  old.map(x=>'<div class="card"><div class="mute">پارسال همین روز</div><b>'+esc(x.title)+'</b><p>'+esc(x.body)+'</p></div>').join("");
+}
+function settingsView(){
+  const h=id=>'<select id="'+id+'">'+Array.from({length:24},(_,i)=>'<option value="'+i+'"'+(i===prefs[id]?" selected":"")+'>'+num(i)+':00</option>').join("")+'</select>';
+  return '<div class="card"><button id="rem" class="'+(prefs.reminders?"on":"")+'">یادآورها: '+(prefs.reminders?"روشن":"خاموش")+'</button><p class="mute">ساعت سکوت از</p>'+h("quiet_start")+'<p class="mute">تا</p>'+h("quiet_end")+'</div>'+
+  '<div class="card"><button id="exp">خروجی داده‌های من</button>'+(exported?'<textarea readonly rows="6" dir="ltr">'+esc(exported)+'</textarea>':"")+'<p><a href="privacy.html" style="color:var(--acc)">حریم خصوصی</a></p><p class="mute">برای حذف حساب: /delete_account در ربات</p></div>';
+}
+function wire3(){
+  const on=(id,f)=>{const e=$("#"+id);if(e)e.onclick=f},refresh=async()=>{if(!DEMO)await load3();render()};
+  const setPref=async p=>{if(!DEMO&&fail(await sb.from("profiles").update(p).eq("id",me)))return;Object.assign(prefs,p);render()};
+  on("miss",async()=>{if(DEMO){miss.push({user_id:me,taps:1});return render()}if(!fail(await sb.rpc("send_miss",{p_couple:couple})))await refresh()});
+  on("senda",async()=>{const body=$("#ans").value.trim();if(!body)return;if(DEMO){answers=[{user_id:me,body}];return render()}if(!fail(await sb.from("answers").insert({couple_id:couple,day:question.q_day,user_id:me,body})))await refresh()});
+  on("savec",async()=>{const body=$("#cf").value.trim();if(DEMO){comfort=[{user_id:me,body}];return render()}if(!fail(await sb.from("comfort_notes").upsert({user_id:me,couple_id:couple,body})))await refresh()});
+  on("rem",()=>setPref({reminders:!prefs.reminders}));
+  for(const id of ["quiet_start","quiet_end"]){const e=$("#"+id);if(e)e.onchange=()=>setPref({[id]:+e.value})}
+  on("exp",async()=>{if(DEMO){exported="{}";return render()}const r=await sb.rpc("export_my_data");if(fail(r))return;const c=await sb.from("comfort_notes").select("*").eq("user_id",me);exported=JSON.stringify({...r.data,comfort_notes:c.data},null,1);render()});
+}
+function render(){
+  $("#m").innerHTML=(DEMO?'<div class="card mute">نسخه نمایشی: چیزی ذخیره نمی‌شود</div>':"")+'<div class="row" style="margin-bottom:10px">'+[["cycle","سیکل"],["mood","مود"],["diary","دیاری"],["events","رویدادها"],["us","ما"],["set","تنظیمات"]].map(x=>'<button data-t="'+x[0]+'" class="'+(tab===x[0]?"on":"")+'">'+x[1]+'</button>').join("")+'</div>'+(view==="home"?home():view==="cal"?calendar():extra())+
+  '<div class="card"><div class="mute">رنگ و تم</div><div class="row">'+Object.entries(THEMES).map(([c,n])=>'<button class="sw" data-c="'+c+'" aria-label="'+n+'" style="background:'+c+'"></button>').join("")+'<button id="mode">روشن / تیره</button></div></div>';
+  const on=(id,f)=>{const e=$("#"+id);if(e)e.onclick=f};
+  const open=()=>{view="cal";month=today();pick=key(today());render()};
+  on("open",open);on("open2",open);
+  on("start",e=>{e.stopPropagation();open()});
+  on("back",()=>{view="home";render()});
+  on("prev",()=>{let f=month;while(jday(f)!==1)f=add(f,-1);month=add(f,-1);pick=null;render()});
+  on("next",()=>{let f=add(month,1);while(jday(f)!==1)f=add(f,1);month=f;pick=null;render()});
+  on("tog",()=>toggleStart(pick));
+  on("opt",async()=>{if(!DEMO&&fail(await sb.from("profiles").update({tracks_cycle:true}).eq("id",me)))return;tracks=true;render()});
+  on("share",async()=>{if(!share&&!confirm2())return;if(!DEMO&&fail(await sb.rpc("set_consent",{p_couple:couple,p_scope:"cycle_phase",p_granted:!share})))return;share=!share;render()});
+  on("mode",()=>{const r=document.documentElement,dark=r.dataset.theme?r.dataset.theme==="dark":matchMedia("(prefers-color-scheme: dark)").matches;r.dataset.theme=dark?"light":"dark";save("mode",r.dataset.theme)});
+  wireExtra();
+  document.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>theme(b.dataset.c));
+  document.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>{pick=b.dataset.d;render()});
+  document.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>toggleSym(SYM[b.dataset.s]));
+}
+let asked=false;function confirm2(){if(asked)return true;asked=true;alertBox("پارتنرت فقط فاز تخمینی و روز چرخه را می‌بیند، نه تاریخ‌ها و علائم. برای تأیید دوباره دکمه را بزن.");return false}
+(async()=>{
+  theme(read("acc"));const m=read("mode");if(m)document.documentElement.dataset.theme=m;
+  try{
+    if(!DEMO){
+      const tg=window.Telegram&&Telegram.WebApp;if(!tg||!tg.initData)throw 0;tg.ready();tg.expand();
+      sb=supabase.createClient(SB_URL,SB_KEY);
+      const a=await sb.functions.invoke("tg-auth",{body:{initData:tg.initData}});if(a.error)throw a.error;
+      const v=await sb.auth.verifyOtp({token_hash:a.data.token_hash,type:"magiclink"});if(v.error)throw v.error;
+      me=v.data.user.id;
+      const tz=Intl.DateTimeFormat().resolvedOptions().timeZone;await sb.from("profiles").update({tz}).eq("id",me);
+      const [p,r,s,c]=await Promise.all([sb.from("profiles").select("tracks_cycle").eq("id",me).single(),
+        sb.from("cycle_records").select("period_start").order("period_start"),sb.from("cycle_symptoms").select("day,symptoms"),
+        sb.from("couple_members").select("couple_id").eq("user_id",me).is("left_at",null).maybeSingle()]);
+      if(p.error||r.error||s.error||c.error)throw 0;
+      tracks=p.data.tracks_cycle;recs=r.data.map(x=>x.period_start);s.data.forEach(x=>{if(x.symptoms.length)syms[x.day]=x.symptoms});
+      if(c.data){couple=c.data.couple_id;
+        const [q,v2]=await Promise.all([sb.from("sharing_consents").select("granted").eq("user_id",me).eq("couple_id",couple).eq("scope","cycle_phase").maybeSingle(),sb.rpc("partner_cycle_view",{p_couple:couple})]);
+        share=!!(q.data&&q.data.granted);partner=v2.data&&v2.data[0]}
+    }
+    await loadExtra();render();
+  }catch(e){$("#m").textContent="ورود امن انجام نشد. اپ را از داخل ربات تلگرام دوباره باز کن."}
+})();
+</script></body></html>
