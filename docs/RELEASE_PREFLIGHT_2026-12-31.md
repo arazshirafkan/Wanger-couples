@@ -11,7 +11,7 @@ This snapshot records the repository and connected Supabase checks performed for
 - The GitHub default branch `main` still contains the older Mini App implementation and must not be used as the release artifact.
 - The integrated Phase 0–6 implementation is on `phase-6-integration`, currently represented by commit `bf2342052af35b526510b5325ca29c4d1e8b0019` and Draft integration PR #10.
 - Both CI events checked for that integration commit completed successfully: push run 307 and pull-request run 308. These results cover the integration commit before the release-preflight changes in this branch; this branch must receive its own CI result.
-- The release-preflight branch is based on that integrated commit. It must be reviewed and merged into `phase-6-integration` before the integration PR is considered current.
+- The release-preflight branch `release/preflight-wanger-com-v2` is based on the latest integrated commit and is proposed through Draft PR #13. Its own CI run 312 completed successfully: all three jobs passed, including Python/static preflight/Docker/frontend checks, PostgreSQL migration/RLS tests, and Telegram HMAC/Edge Function checks. Review and merge PR #13 into `phase-6-integration` before the integration PR is considered current.
 
 ## 2. Frontend configuration correction
 
