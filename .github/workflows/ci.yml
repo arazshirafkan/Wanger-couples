@@ -34,7 +34,7 @@ jobs:
           python -m compileall -q bot scripts
           bash -n scripts/restore_rehearsal.sh scripts/performance_smoke.sh
           docker build -f bot/Dockerfile -t wanger-couples-bot ./bot
-      - name: Check Mini App inline JavaScript syntax
+      - name: Check standalone web inline JavaScript syntax
         run: |
           python - <<'PY'
           from pathlib import Path
@@ -42,7 +42,7 @@ jobs:
           html = Path("web/index.html").read_text(encoding="utf-8")
           scripts = re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>", html, re.I | re.S)
           if not scripts or not scripts[-1].strip():
-              raise SystemExit("No inline Mini App script found")
+              raise SystemExit("No inline web application script found")
           Path("/tmp/wanger-couples-app.js").write_text(scripts[-1], encoding="utf-8")
           PY
           node --check /tmp/wanger-couples-app.js
