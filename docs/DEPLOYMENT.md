@@ -40,6 +40,39 @@ The account deletion function `supabase/functions/delete-account/index.ts` uses:
 
 Set these in the Supabase Edge Function secret store. Confirm the origin is the exact deployed Mini App origin. Do not place service-role values in frontend build variables.
 
+## Frontend build configuration
+
+The Mini App does not contain a hard-coded Supabase project URL or key. Cloudflare Pages generates `web/config.js` at build time with:
+
+```bash
+node scripts/build_web_config.mjs
+```
+
+Configure these **public browser build variables** in the Pages project:
+
+- `SUPABASE_URL`: HTTPS URL of the Supabase project whose ordered migrations and Edge Functions are deployed.
+- `SUPABASE_PUBLISHABLE_KEY`: Supabase `sb_publishable_` key (a legacy `anon` key is accepted for compatibility).
+
+Set the Pages build command to `node scripts/build_web_config.mjs` and the output directory to `web`. The generated `web/config.js` is git-ignored and must never be committed. The build script rejects service-role JWTs and Supabase secret keys. **Never** configure `SUPABASE_SERVICE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, or `SERVICE_ROLE_KEY` as a frontend build variable.
+
+Use separate Supabase projects and separate variable values for Preview/Staging and Production. Do not deploy the frontend until the selected project has passed the full ordered migration chain and two-user acceptance tests.
+
+## Wanger domain hierarchy
+
+The primary Wanger domain is `https://wanger.uk`. Wanger Couples is a product-specific subdomain at `https://couples.wanger.uk`; it is not the root domain.
+
+- Primary Wanger website: `https://wanger.uk`
+- Wanger Couples Mini App: `https://couples.wanger.uk`
+
+- Attach `couples.wanger.uk` to the Cloudflare Pages project through the Pages custom-domain workflow after the Pages project exists.
+- Set the bot host's `APP_URL` to `https://couples.wanger.uk`.
+- Set the `ALLOWED_ORIGIN` secret for both `tg-auth` and `delete-account` to the exact origin `https://couples.wanger.uk` (no trailing slash or path).
+- Confirm Telegram's Mini App/menu-button URL uses the same HTTPS URL.
+- Keep Preview/Staging on a separate hostname and use its exact origin in the corresponding staging Edge Function secrets.
+- Do not create or alter DNS records manually until Cloudflare Pages presents the required target and validation state.
+
+The custom domain is a release target, not evidence that DNS, Pages, Telegram or Edge Functions are already configured.
+
 ## Database setup
 
 - Review migrations in timestamp order.
@@ -61,7 +94,7 @@ The Mini App now requires these database objects to exist before the new fronten
 - `partner_cycle_view(uuid)`
 - `set_consent(uuid,text,boolean)`
 
-The existing `SB_URL` and publishable key in `web/index.html` must identify the same Supabase project where the migrations and `tg-auth` Edge Function are deployed. The key is public by design; the service-role key is not.
+The generated `web/config.js` must identify the same Supabase project where the complete migration chain and `tg-auth` Edge Function are deployed. The publishable key is public by design; the service-role key is not. Never point the frontend at a project whose schema has not passed the integrated migration and RLS tests.
 
 ## Bot checks
 
@@ -74,10 +107,16 @@ docker build -f bot/Dockerfile -t wanger-couples-bot ./bot
 
 These are packaging/syntax checks, not proof of Telegram delivery or database integration.
 
+## Integrated acceptance test plan
+
+Use [docs/TEST_PLAN.md](TEST_PLAN.md) as the authoritative disposable-environment test matrix for authentication, two-user privacy, lifecycle, core couple features, daily questions, Telegram notifications, account deletion, restore, monitoring and release exit criteria. Record evidence for every test; synthetic CI tests do not count as real-environment acceptance.
+
 ## Release checklist
 
 - [ ] Correct environment variables configured in trusted secret stores.
-- [ ] Mini App origin matches `ALLOWED_ORIGIN`.
+- [ ] Production Pages custom domain `couples.wanger.uk` is attached and TLS is valid.
+- [ ] Frontend build variables point to the verified production Supabase project; no service-role key is present in frontend configuration.
+- [ ] Bot `APP_URL`, Telegram Mini App URL and Edge Function `ALLOWED_ORIGIN` all use the exact production origin `https://couples.wanger.uk`.
 - [ ] Supabase Auth custom access-token hook enabled and tested.
 - [ ] Migrations applied and RLS tests pass in staging.
 - [ ] Telegram authentication E2E passes.
@@ -122,3 +161,18 @@ Apply `supabase/migrations/20261222010000_phase5_notification_delivery.sql` afte
 Run `python -m unittest discover -s tests -p 'test_*.py'`, the full CI PostgreSQL migration/RLS suite, and a disposable two-user Telegram acceptance test before enabling the worker in production. Verify a successful delivery, already-answered cancellation, disabled notification cancellation, overnight quiet-hour deferral, Telegram 429 retry, permanent blocked-user handling, stale-lease recovery and dead-letter log alerting.
 
 Monitor the bot host logs for `notification_dead_letters_present`. Telegram does not expose a sendMessage idempotency key; a crash between Telegram acceptance and the database acknowledgement can produce a duplicate on lease recovery. Do not describe this integration as exactly-once.
+
+## Phase 6 release readiness
+
+The bot exposes `/livez` and `/readyz` on `HEALTH_HOST`/`HEALTH_PORT` (defaults `0.0.0.0:8080`). Configure platform liveness/readiness probes to call these paths. Restrict access to the platform health-check network where supported; these are process checks, not a public diagnostics API. The Docker image includes a liveness HEALTHCHECK and runs as non-root `appuser`.
+
+Before staging sign-off:
+
+```bash
+python scripts/release_preflight.py
+python -m unittest discover -s tests -p 'test_*.py'
+python -m compileall -q bot scripts
+docker build -f bot/Dockerfile -t wanger-couples-bot ./bot
+```
+
+Use `python scripts/release_preflight.py --check-env` only inside a trusted bot runtime/protected deployment job; it validates required variables without printing values. For backup restore and performance inspection, follow [Operations](OPERATIONS.md). Both scripts require explicit non-production confirmation and never drop/create databases.

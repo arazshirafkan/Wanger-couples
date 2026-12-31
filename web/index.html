@@ -44,6 +44,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 <body>
 <main id="app" role="main"></main>
 <nav aria-label="Main navigation"><div class="bar" id="bar" role="tablist" aria-label="Couple sections"></div><button class="fab" id="fab" type="button" aria-label="Add item"></button></nav>
+<script src="./config.js"></script>
 <script src="./data.js"></script>
 <script>
 const MOODS=[["😍","Feeling Loved"],["🥰","In Love"],["😂","Happy"],["😴","Tired"],["😤","Annoyed"],["🥺","Missing You"],["🤗","Needs a Hug"],["😎","Chill"],["😢","Sad"],["🤒","Not Well"]];
@@ -148,9 +149,10 @@ function localizeDOM(root=document){
   });
 }
 function toast(t){const e=document.createElement("div");e.className="toast";e.setAttribute("role","status");e.setAttribute("aria-live","polite");e.textContent=(profilePrefs().locale||"fa")==="fa"?(FA_TEXT[t]||t):t;document.body.appendChild(e);setTimeout(()=>e.remove(),2200)}
-const SB_URL="https://solxcwqrlwixgrchcety.supabase.co";
-const SB_KEY="sb_publishable_BiwYOaSeJttrSHree0LDtg_xE9YlTAZ";
-const AUTH_URL=SB_URL+"/functions/v1/tg-auth";
+const APP_CONFIG=window.WANGER_CONFIG||{};
+const SB_URL=typeof APP_CONFIG.SUPABASE_URL==="string"?APP_CONFIG.SUPABASE_URL:"";
+const SB_KEY=typeof APP_CONFIG.SUPABASE_PUBLISHABLE_KEY==="string"?APP_CONFIG.SUPABASE_PUBLISHABLE_KEY:"";
+const AUTH_URL=SB_URL?SB_URL+"/functions/v1/tg-auth":"";
 function showGate(message){
   $("#app").innerHTML='<div class="card"><h1>Us 💞</h1><p class="mute">'+esc(message)+'</p></div>';
   $("#bar").innerHTML="";
@@ -255,6 +257,9 @@ document.addEventListener("visibilitychange",async()=>{
   }
 
   try{
+    if(!SB_URL||!SB_KEY){
+      throw new Error("This app is not configured for a Supabase environment. Please try again later.");
+    }
     if(!window.supabase?.createClient){
       throw new Error("Supabase client library failed to load.");
     }
@@ -292,7 +297,8 @@ document.addEventListener("visibilitychange",async()=>{
     const authResult=await authResponse.json();
     if(
       typeof authResult?.token_hash!=="string"||
-      !/^[a-f0-9]{64}$/i.test(authResult.token_hash)||
+      authResult.token_hash.trim().length===0||
+      authResult.token_hash.length>4096||
       authResult.verify_type!=="magiclink"
     ){
       throw new Error("The authentication server returned an invalid sign-in proof.");
