@@ -6,21 +6,24 @@ The `phase-6-integration` branch contains the integrated implementation for Phas
 
 ## System boundaries
 
-- **Telegram Bot (`bot/`)**: trusted server-side adapter for Telegram commands, invitation flow and notification delivery.
-- **standalone web app (`web/`)**: browser UI opened inside Telegram. Treat all client input as untrusted.
-- **Supabase Auth**: application identity and session provider.
-- **Supabase Edge Functions (`supabase/functions/`)**: `tg-auth` validates Telegram WebApp `initData`; `delete-account` validates the signed-in user and performs server-side Auth deletion.
-- **PostgreSQL (`supabase/migrations/`)**: canonical persistence layer, constraints, security-definer RPCs and RLS.
-- **GitHub Actions (`.github/workflows/`)**: CI, daily-question enqueueing and operational-data retention. Scheduled jobs are restricted to `main` and require server-side repository secrets.
+- **Web App (`web/`)**: standalone responsive browser UI. No Telegram SDK is loaded; all client input remains untrusted.
+- **Telegram Bot (`bot/`)**: optional server-side adapter for legacy Telegram commands and notification delivery. It is not required for the web-first release.
+- **Supabase Auth**: email/password identity and session provider. The stable application identity is `auth.uid()`.
+- **Supabase Edge Functions (`supabase/functions/`)**: `delete-account` performs JWT-protected account deletion. `tg-auth` remains an optional Telegram-only adapter and is not called by the web client.
+- **PostgreSQL (`supabase/migrations/`)**: canonical persistence layer, constraints, RLS and narrowly scoped RPCs.
+- **GitHub Actions (`.github/workflows/`)**: CI, daily-question enqueueing and operational-data retention. Scheduled jobs require server-side repository secrets.
 
-## Authentication flow (implemented; live integration unverified)
+## Authentication flows (implementation branch; live integration unverified)
 
-1. The web app reads Telegram's `initData` from the Telegram WebApp SDK.
-2. The browser sends the signed value to `tg-auth`.
-3. The Edge Function checks request origin, method, content type and body size; parses unique fields; verifies Telegram HMAC; and rejects stale or future timestamps.
-4. It applies a database-backed rate limit and one-time replay reservation.
-5. It creates or finds the Auth user bound to the Telegram ID in admin-controlled `app_metadata`, ensures a matching profile, and returns Supabase magic-link verification material.
-6. The client exchanges that material for a session. The complete browser-to-Edge-to-Auth flow still requires a real Telegram/Supabase end-to-end test.
+### Web-first flow
+1. The browser initializes Supabase Auth with PKCE, persistent sessions and the public publishable key.
+2. Users sign up with email/password, verify their email, sign in, request password recovery and sign out through Supabase Auth.
+3. A database trigger creates a profile for each new Auth user. `profiles.tg_id` is nullable; the stable application identity remains `auth.uid()`.
+4. A one-time invitation token is generated in the browser. Only its SHA-256 hash is sent to authenticated RPCs and stored in PostgreSQL.
+5. The invitation RPC creates a couple if needed, enforces a two-member maximum and accepts an invitation only after the signed-in user explicitly confirms it.
+
+### Optional Telegram adapter
+Telegram `initData` verification remains isolated in `tg-auth`. It is not loaded or called by the web-first frontend. Telegram identity is optional metadata and never replaces `auth.uid()` as the application identity.
 
 ## Data access and security boundaries
 
