@@ -4,6 +4,11 @@ A couples companion app built around a Telegram Bot, Telegram Mini App, and Supa
 
 > **Security and release status:** this repository is currently public and is not production-ready. Do not store real relationship data or deploy for real users until the release blockers in [Security](docs/SECURITY.md) and [Roadmap](docs/ROADMAP.md) are resolved.
 
+## Product domains
+
+- Primary Wanger domain: `https://wanger.uk`
+- Wanger Couples Mini App: `https://couples.wanger.uk` (product subdomain)
+
 ## Repository layout
 
 - `bot/`: Telegram bot adapter, notification worker and Docker runtime.
