@@ -410,7 +410,7 @@ function render(){
   const a=$("#app"),f=document.activeElement;
   if(f&&f.id==="q")return;
   const banner=isLoading?'<div class="card"><b>Loading your private data…</b><div class="mute">Connecting to your secure account.</div></div>':!navigator.onLine?'<div class="card"><b>Offline</b><div class="mute">Reconnect before saving changes.</div></div>':syncError?'<div class="card" style="border:1px solid var(--acc)"><b>Sync needs attention</b><div class="mute">'+esc(syncError)+'</div><button class="btn ghost" id="retry" style="margin-top:10px">Retry sync</button></div>':'<div class="card"><b>Securely connected</b><div class="mute">Your data is loaded from your private account.</div></div>';
-  a.innerHTML=banner+(!coupleId?'<div class="card"><b>Connect with your partner</b><div class="mute">Open the bot and use /invite to create your private couple space before saving shared features.</div></div>':"")+{home,questions,status,events,diary}[tab]();
+  a.innerHTML=banner+(!coupleId?'<div class="card"><b>Connect with your partner</b><div class="mute">Create a one-time invitation link and share it privately. No Telegram account or bot is needed.</div><button class="btn" id="createInvite" type="button">Create invitation link</button></div>':"")+{home,questions,status,events,diary}[tab]();
   localizeDOM(a);
   $("#bar").innerHTML=[["home","🏠","Home"],["questions","💬","Questions"],["status","🙂","Status"],["events","🗓️","Events"],["diary","📖","Diary"]].map(x=>'<button class="'+(tab===x[0]?"on":"")+'" data-t="'+x[0]+'"><b>'+x[1]+'</b>'+x[2]+'</button>').join("");
   localizeDOM($("#bar"));
@@ -423,6 +423,7 @@ function wire(){
   $("#fab").onclick=()=>{if(tab==="events")addEvent();else if(tab==="diary"||tab==="home")addDiary();else if(tab==="questions")questionSettings();else{tab="home";render()}};
   const g=id=>document.getElementById(id);
   if(g("cfg"))g("cfg").onclick=settings;
+  if(g("createInvite"))g("createInvite").onclick=createAndShareInvitation;
   if(g("prof"))g("prof").onclick=profileSheet;
   if(g("cyc"))g("cyc").onclick=cycleSheet;
   if(g("miss"))g("miss").onclick=async()=>{const b=g("miss");b.disabled=true;try{const result=await WangerData.sendMissYou(sb);await load();render();toast(result?.[0]?.sent_today?"Your miss-you signal is sent.":"Signal saved.");}catch(error){b.disabled=false;toast("Could not send the signal. Try again later.");}};
@@ -500,21 +501,33 @@ function privacySettings(){
     await load();render();toast("Sharing preferences updated.");
   });
 }
+async function createAndShareInvitation(){
+  const button=$("#createInvite");if(button)button.disabled=true;
+  try{
+    const invitation=await WangerData.createInvitation(sb);
+    const url=new URL(location.pathname,location.origin);url.searchParams.set("invite",invitation.token);
+    const link=url.toString();
+    sheet('<h3>Invitation link created</h3><p>This link works once and expires in 48 hours. Share it only with your partner.</p><input id="inviteLink" readonly value="'+esc(link)+'"><p class="mute">The raw token is shown only now. The database stores only its SHA-256 hash.</p><button class="btn" id="copyInvite" type="button">Copy invitation link</button>',null);
+    const panel=document.querySelector(".shade:last-child");
+    panel.querySelector("#copyInvite").onclick=async()=>{try{await navigator.clipboard.writeText(link);toast("Invitation link copied.");}catch(_){const input=panel.querySelector("#inviteLink");input.select();document.execCommand("copy");toast("Invitation link copied.");}};
+    await load();render();
+  }catch(error){toast(error.message==="couple_full"?"This couple already has two members.":"Could not create an invitation. Please retry.");}
+  finally{const current=$("#createInvite");if(current)current.disabled=false;}
+}
 function relationshipSettings(){
-  if(!coupleId)return toast("You are not currently in a couple.");
   const life=S.lifecycle||{},invites=life.pending_invitations||[];
   const inviteHtml=invites.length?invites.map(item=>
     '<div class="card row sp" style="box-shadow:none"><div><b>Pending invitation</b><div class="mute">Expires '+esc(new Date(item.expires_at).toLocaleString())+'</div></div><button class="chip" data-revoke="'+esc(item.id)+'">Revoke</button></div>'
   ).join(""):'<div class="mute">No active invitations created by you.</div>';
-  const s=sheet('<h3>Relationship & invitations</h3><div class="card"><b>Active relationship</b><div class="mute">'+Number(life.active_member_count||1)+' active member(s). Leaving revokes sharing for both people and invalidates pending invitations.</div></div><h3>Invitations</h3>'+inviteHtml+'<div class="mute">Create a secure invitation here and share its one-time link with your partner. Only the invitation owner can revoke it.</div><button class="btn ghost" id="leave" style="margin-top:18px;color:#b42318">Leave this couple</button>');
+  const relationshipHtml=coupleId?'<div class="card"><b>Active relationship</b><div class="mute">'+Number(life.active_member_count||1)+' active member(s). Leaving revokes sharing for both people and invalidates pending invitations.</div></div><button class="btn ghost" id="leave" style="margin-top:18px;color:#b42318">Leave this couple</button>':'<div class="mute">You have not connected a partner yet. Create an invitation and share its link.</div><button class="btn" id="createInviteSettings">Create invitation link</button>';
+  const s=sheet('<h3>Relationship & invitations</h3>'+relationshipHtml+'<h3 style="margin-top:18px">Invitations</h3>'+inviteHtml+'<div class="mute">Links are single-use, expire after 48 hours, and are stored as hashes.</div>');
+  const create=s.querySelector("#createInviteSettings");if(create)create.onclick=async()=>{s.remove();await createAndShareInvitation();};
   s.querySelectorAll("[data-revoke]").forEach(button=>button.onclick=async()=>{
     button.disabled=true;
-    try{
-      await WangerData.revokeInvitation(sb,button.dataset.revoke);
-      await load();render();s.remove();relationshipSettings();toast("Invitation revoked.");
-    }catch(error){button.disabled=false;toast("Could not revoke this invitation.");}
+    try{await WangerData.revokeInvitation(sb,button.dataset.revoke);await load();render();s.remove();relationshipSettings();toast("Invitation revoked.");}
+    catch(error){button.disabled=false;toast("Could not revoke this invitation.");}
   });
-  s.querySelector("#leave").onclick=leaveCoupleSheet;
+  const leave=s.querySelector("#leave");if(leave)leave.onclick=leaveCoupleSheet;
 }
 function leaveCoupleSheet(){
   sheet('<h3>Leave this couple?</h3><p>This immediately ends your active relationship membership, revokes sharing grants for both partners, and cancels pending invitations. Your private diary entries remain yours. Shared diary entries and shared events remain available to the other person.</p><p class="mute">Type LEAVE to confirm.</p><input id="confirmLeave" autocomplete="off" placeholder="LEAVE">',async s=>{
