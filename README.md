@@ -7,7 +7,7 @@ A bilingual Persian/English couples web app built on Supabase. Email/password au
 ## Product domains
 
 - Primary Wanger domain: `https://wanger.uk`
-- Wanger Couples Mini App: `https://couples.wanger.uk` (product subdomain)
+- Wanger Couples Web App: `https://couples.wanger.uk` (product subdomain)
 
 ## Repository layout
 
@@ -57,9 +57,9 @@ See [Roadmap](docs/ROADMAP.md) for phase status and outstanding acceptance gates
 - The authenticated RPCs create a couple for the inviter if needed, enforce the two-member limit under a row lock, and reject self-joins, expired links and users already in another couple.
 - Telegram is not required for sign-up, pairing, daily questions or core web features. The bot and Telegram-specific delivery remain optional adapters.
 
-## Server-side environment
+## Optional Telegram bot environment
 
-Required bot values (see `bot/.env.example`):
+The web-first release does not require a bot host. If the optional Telegram adapter is deployed, its server-side values are (see `bot/.env.example`):
 
 - `BOT_TOKEN`
 - `APP_URL`
