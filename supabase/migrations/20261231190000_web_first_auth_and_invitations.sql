@@ -178,18 +178,18 @@ returns table(invitation_id uuid, couple_id uuid, expires_at timestamptz)
 language sql
 security invoker
 set search_path = ''
-as $
+as $wrapper$
   select * from private.create_my_invitation(p_token_hash, p_ttl_seconds);
-$;
+$wrapper$;
 
 create or replace function public.accept_couple_invitation(p_token_hash text)
 returns uuid
 language sql
 security invoker
 set search_path = ''
-as $
+as $wrapper$
   select private.accept_couple_invitation(p_token_hash);
-$;
+$wrapper$;
 
 revoke all on function public.create_my_invitation(text, integer) from public, anon, authenticated;
 revoke all on function public.accept_couple_invitation(text) from public, anon, authenticated;
