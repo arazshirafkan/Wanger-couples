@@ -33,10 +33,23 @@ def static_checks():
         "bot/bot.py", "bot/notifications.py", "bot/health.py",
         "tests/rls_test.sql", "docs/SECURITY.md",
         "docs/DEPLOYMENT.md", "docs/OPERATIONS.md",
+        "scripts/build_web_config.mjs",
     ]
     missing = [item for item in required if not (ROOT / item).exists()]
     if missing:
         fail("required release files missing: " + ", ".join(missing))
+
+    html_path = ROOT / "web" / "index.html"
+    html = html_path.read_text(encoding="utf-8")
+    if '<script src="./config.js"></script>' not in html:
+        fail("Mini App must load generated web/config.js")
+    if re.search(r"const\s+SB_URL\s*=\s*['\"]https?://", html):
+        fail("hard-coded Supabase project URL detected in web/index.html")
+    if re.search(r"const\s+SB_KEY\s*=\s*['\"]", html):
+        fail("hard-coded Supabase key detected in web/index.html")
+    ignore_file = ROOT / ".gitignore"
+    if "/web/config.js" not in ignore_file.read_text(encoding="utf-8"):
+        fail("generated web/config.js must be git-ignored")
 
     jwt_pattern = re.compile(r"eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")
     secret_prefix = re.compile(r"sb_secret_[A-Za-z0-9_-]{20,}")
@@ -49,7 +62,7 @@ def static_checks():
         for match in jwt_pattern.findall(content):
             if is_service_role_jwt(match):
                 fail("service-role JWT detected in " + str(path.relative_to(ROOT)))
-    print("PASS: release files present; no recognized service-role credentials in web assets")
+    print("PASS: release files present; frontend config is generated; no recognized service-role credentials in web assets")
 
 
 def environment_checks():
