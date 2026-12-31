@@ -43,9 +43,9 @@ def static_checks():
     html = html_path.read_text(encoding="utf-8")
     if '<script src="./config.js"></script>' not in html:
         fail("Mini App must load generated web/config.js")
-    if re.search(r'const\\s+SB_URL\\s*=\\s*["\\']https?://', html):
+    if re.search(r"const\s+SB_URL\s*=\s*['\"]https?://", html):
         fail("hard-coded Supabase project URL detected in web/index.html")
-    if re.search(r'const\\s+SB_KEY\\s*=\\s*["\\']', html):
+    if re.search(r"const\s+SB_KEY\s*=\s*['\"]", html):
         fail("hard-coded Supabase key detected in web/index.html")
     ignore_file = ROOT / ".gitignore"
     if "/web/config.js" not in ignore_file.read_text(encoding="utf-8"):
