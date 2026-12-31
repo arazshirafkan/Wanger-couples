@@ -116,10 +116,13 @@ Use [docs/TEST_PLAN.md](TEST_PLAN.md) as the authoritative disposable-environmen
 - [ ] Correct environment variables configured in trusted secret stores.
 - [ ] Production Pages custom domain `couples.wanger.uk` is attached and TLS is valid.
 - [ ] Frontend build variables point to the verified production Supabase project; no service-role key is present in frontend configuration.
-- [ ] Supabase Auth Site URL and Redirect URLs include `https://couples.wanger.uk` exactly.\n- [ ] The web-first release works with no Telegram bot, Telegram SDK, or Telegram login.
+- [ ] Supabase Auth Site URL and Redirect URLs include `https://couples.wanger.uk` exactly.
+- [ ] The web-first release works with no Telegram bot, Telegram SDK, or Telegram login.
 - [ ] Supabase Auth custom access-token hook enabled and tested.
 - [ ] Migrations applied and RLS tests pass in staging.
-- [ ] Email sign-up, verification, sign-in, password recovery and session restoration pass in a real browser.\n- [ ] Two-user invitation acceptance, expiry, replay rejection and RLS privacy tests pass.\n- [ ] Telegram authentication E2E is optional and deferred.
+- [ ] Email sign-up, verification, sign-in, password recovery and session restoration pass in a real browser.
+- [ ] Two-user invitation acceptance, expiry, replay rejection and RLS privacy tests pass.
+- [ ] Telegram authentication E2E is optional and deferred.
 - [ ] Two-user invitation and couple flow passes.
 - [ ] Backup and restore rehearsal completed.
 - [ ] Phase 2 migration applied in disposable Supabase and Storage bucket policies verified.
