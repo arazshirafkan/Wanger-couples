@@ -19,7 +19,8 @@ declare a uuid:='a0000000-0000-0000-0000-00000000000a'; b uuid:='a0000000-0000-0
 begin
   perform t.as_admin();
   insert into auth.users(id,email) select x,x||'@x' from unnest(array[a,b,c,d,e,f,g,h]) x;
-  insert into public.profiles(id,tg_id,display_name) values(a,1,'A'),(b,2,'B'),(c,3,'C'),(d,4,'D'),(e,5,'E'),(f,6,'F'),(g,7,'G'),(h,8,'H');
+  insert into public.profiles(id,tg_id,display_name) values(a,1,'A'),(b,2,'B'),(c,3,'C'),(d,4,'D'),(e,5,'E'),(f,6,'F'),(g,7,'G'),(h,8,'H')
+  on conflict (id) do update set tg_id=excluded.tg_id, display_name=excluded.display_name;
   -- Telegram auth replay protection and persistent per-user rate limit.
   insert into public.telegram_auth_nonces(init_data_hash,tg_id,auth_date)
     values(repeat('a',64),1,now());
