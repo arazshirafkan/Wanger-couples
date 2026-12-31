@@ -50,7 +50,7 @@ const MOODS=[["😍","Feeling Loved"],["🥰","In Love"],["😂","Happy"],["😴
 const ACTS=["Beach Day","Baking","Board Games","Bowling","Billiards","Archery","Movie Night","Cooking","Walking","Gaming"];
 const CATS=["Date Night","Travel","Milestone","Random","Gift","Fight/Make up"];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let sb=null,me=null,coupleId=null,partnerId=null,tab="home",evTab="up",syncError="",isLoading=true;
+let sb=null,me=null,coupleId=null,partnerId=null,pendingInviteToken=null,tab="home",evTab="up",syncError="",isLoading=true;
 const S={status:[],cycle:[],miss:[],events:[],diary:[],meta:[],consents:[],
   consentHistory:[],lifecycle:null,partnerCycle:null,dailyQuestion:null,notificationPreferences:null};
 const profilePrefs=()=>S.meta.find(x=>x.id==="u"+me)||{};
@@ -216,12 +216,28 @@ async function enterApp(user){
   me=user.id;
   const params=new URLSearchParams(location.search),inviteToken=params.get("invite");
   if(inviteToken){
-    try{await WangerData.acceptInvitation(sb,inviteToken);history.replaceState({},document.title,location.pathname);}
-    catch(error){history.replaceState({},document.title,location.pathname);toast("لینک دعوت معتبر نیست یا منقضی شده است.");}
+    if(!/^[A-Za-z0-9_-]{40,50}$/.test(inviteToken))throw new Error("لینک دعوت نامعتبر است.");
+    pendingInviteToken=inviteToken;
+    history.replaceState({},document.title,location.pathname);
   }
   $("#fab").style.display="";
   try{await load();}catch(error){me=null;throw error;}
   isLoading=false;render();
+  if(pendingInviteToken)promptInvitationAcceptance(user);
+}
+function promptInvitationAcceptance(user){
+  const token=pendingInviteToken;if(!token)return;
+  const s=sheet('<h3>پذیرش دعوت دونفره</h3><p>حساب واردشده:</p><div class="card"><b>'+esc(user.email||"ایمیل تأییدشده")+'</b></div><p>با پذیرش این دعوت، حساب بالا به فضای دونفره متصل می‌شود. لینک فقط یک‌بار قابل استفاده است.</p><button class="btn" id="acceptInvite" type="button">پذیرش دعوت</button><button class="btn ghost" id="declineInvite" type="button" style="margin-top:8px">فعلاً نه</button>',null);
+  s.querySelector("#declineInvite").onclick=()=>{pendingInviteToken=null;s.remove();};
+  s.querySelector("#acceptInvite").onclick=async()=>{
+    const button=s.querySelector("#acceptInvite");button.disabled=true;
+    try{
+      await WangerData.acceptInvitation(sb,token);
+      pendingInviteToken=null;s.remove();await load();render();toast("دعوت پذیرفته شد و فضای دونفره فعال است.");
+    }catch(error){
+      pendingInviteToken=null;s.remove();toast(error.message==="already_in_couple"?"این حساب از قبل به یک فضای دونفره متصل است.":"لینک دعوت منقضی، لغوشده یا قبلاً استفاده شده است.");
+    }
+  };
 }
 async function put(n,id,data){
   try{
