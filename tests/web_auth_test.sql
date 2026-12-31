@@ -26,6 +26,15 @@ begin
     raise exception 'web_invitation_rpc_grants_invalid';
   end if;
 
+  if has_schema_privilege('anon', 'private', 'USAGE')
+     or not has_schema_privilege('authenticated', 'private', 'USAGE')
+     or (select prosecdef from pg_proc where oid = 'public.create_my_invitation(text,integer)'::regprocedure)
+     or (select prosecdef from pg_proc where oid = 'public.accept_couple_invitation(text)'::regprocedure)
+     or not (select prosecdef from pg_proc where oid = 'private.create_my_invitation(text,integer)'::regprocedure)
+     or not (select prosecdef from pg_proc where oid = 'private.accept_couple_invitation(text)'::regprocedure) then
+    raise exception 'web_invitation_privilege_boundary_invalid';
+  end if;
+
   perform set_config('request.jwt.claim.sub', owner_id::text, true);
   select * into invite_row
   from public.create_my_invitation(invite_hash, 172800);
