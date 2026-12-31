@@ -4,6 +4,7 @@ alter table public.profiles alter column tg_id drop not null;
 
 create schema if not exists private;
 revoke all on schema private from public, anon, authenticated;
+grant usage on schema private to authenticated;
 
 create or replace function private.handle_new_auth_user()
 returns trigger
@@ -37,7 +38,7 @@ create trigger wanger_auth_user_profile_bootstrap
 after insert on auth.users
 for each row execute function private.handle_new_auth_user();
 
-create or replace function public.create_my_invitation(
+create or replace function private.create_my_invitation(
   p_token_hash text,
   p_ttl_seconds integer default 172800
 )
@@ -101,7 +102,7 @@ begin
 end;
 $$;
 
-create or replace function public.accept_couple_invitation(p_token_hash text)
+create or replace function private.accept_couple_invitation(p_token_hash text)
 returns uuid
 language plpgsql
 security definer
@@ -161,6 +162,34 @@ begin
   return invitation.couple_id;
 end;
 $$;
+
+-- Keep privileged implementations in the non-exposed private schema.
+revoke all on function private.create_my_invitation(text, integer) from public, anon, authenticated;
+revoke all on function private.accept_couple_invitation(text) from public, anon, authenticated;
+grant execute on function private.create_my_invitation(text, integer) to authenticated;
+grant execute on function private.accept_couple_invitation(text) to authenticated;
+
+-- Exposed PostgREST RPCs are SECURITY INVOKER wrappers only.
+create or replace function public.create_my_invitation(
+  p_token_hash text,
+  p_ttl_seconds integer default 172800
+)
+returns table(invitation_id uuid, couple_id uuid, expires_at timestamptz)
+language sql
+security invoker
+set search_path = ''
+as $
+  select * from private.create_my_invitation(p_token_hash, p_ttl_seconds);
+$;
+
+create or replace function public.accept_couple_invitation(p_token_hash text)
+returns uuid
+language sql
+security invoker
+set search_path = ''
+as $
+  select private.accept_couple_invitation(p_token_hash);
+$;
 
 revoke all on function public.create_my_invitation(text, integer) from public, anon, authenticated;
 revoke all on function public.accept_couple_invitation(text) from public, anon, authenticated;
