@@ -152,6 +152,12 @@ const APP_CONFIG=window.WANGER_CONFIG||{};
 const SB_URL=typeof APP_CONFIG.SUPABASE_URL==="string"?APP_CONFIG.SUPABASE_URL:"";
 const SB_KEY=typeof APP_CONFIG.SUPABASE_PUBLISHABLE_KEY==="string"?APP_CONFIG.SUPABASE_PUBLISHABLE_KEY:"";
 let authMode="signin";
+function showConfigurationUnavailable(){
+  me=null;coupleId=null;partnerId=null;
+  $("#bar").innerHTML="";$("#fab").style.display="none";
+  document.documentElement.lang="fa";document.documentElement.dir="rtl";
+  $("#app").innerHTML='<section class="card" style="margin-top:9vh"><h1>Wanger Couples 💞</h1><p class="mute">نسخهٔ مستقل وب</p><h3>سرویس ورود هنوز آماده نیست</h3><p>صفحه با موفقیت منتشر شده، اما پایگاه دادهٔ اختصاصی این نسخه هنوز راه‌اندازی نشده است. برای محافظت از اطلاعات کاربران، ورود و ثبت‌نام تا اتصال محیط امن Supabase غیرفعال است.</p><p class="mute">این مشکل از مرورگر یا گوشی تو نیست. تنظیمات زیرساخت انتشار هنوز کامل نشده است.</p></section>';
+}
 function showGate(message){
   me=null;coupleId=null;partnerId=null;
   $("#bar").innerHTML="";$("#fab").style.display="none";
@@ -292,7 +298,7 @@ document.addEventListener("visibilitychange",async()=>{
   finally{isLoading=false;render()}
 });
 (async()=>{
-  if(!SB_URL||!SB_KEY){showGate("تنظیمات عمومی Supabase در محیط انتشار موجود نیست.");return;}
+  if(!SB_URL||!SB_KEY){showConfigurationUnavailable();return;}
   if(!window.supabase?.createClient){showGate("کتابخانهٔ اتصال امن بارگذاری نشد.");return;}
   sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:"pkce"}});
   sb.auth.onAuthStateChange((event,session)=>{
