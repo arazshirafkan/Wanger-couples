@@ -207,7 +207,7 @@
   }
   function randomInviteToken(){
     const bytes=crypto.getRandomValues(new Uint8Array(32));
-    return btoa(String.fromCharCode(...bytes)).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");
+    return btoa(String.fromCharCode(...bytes)).split("+").join("-").split("/").join("_").replace(/=+$/g,"");
   }
   async function createInvitation(client){
     const token=randomInviteToken(),tokenHash=await sha256Hex(token);
