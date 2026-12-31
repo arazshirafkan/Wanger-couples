@@ -63,7 +63,7 @@ The domain, Pages project, DNS, TLS, Telegram menu URL and Edge Function secrets
 - [ ] Verify private Storage access and deletion behavior.
 - [ ] Verify daily-question scheduling and notification delivery, including quiet hours, retry, stale leases and dead-letter handling.
 - [ ] Configure Cloudflare Pages Preview/Staging and Production with separate public Supabase build variables.
-- [ ] Attach `couples.wanger.com`, verify TLS and exact origin handling, and update Telegram's Mini App URL.
+- [ ] Attach `couples.wanger.uk`, verify TLS and exact origin handling, and update Telegram's Mini App URL.
 - [ ] Configure bot and Edge Function secrets in trusted provider secret stores; never put service-role keys in browser variables or Git.
 - [ ] Record provider backup retention, complete a provider-generated backup restore rehearsal on disposable infrastructure, and verify Auth/Storage recovery.
 - [ ] Configure live alerts, run a rollback drill, perform staging load tests and complete a small opt-in pilot.
