@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <title>Us – Couples App</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <style>
 :root{--bg:#f4eee8;--card:#fff;--ink:#1d1b1a;--mute:#8a8480;--acc:#f0706b;--soft:#fbeceb;--line:#ece4dd;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -51,7 +50,7 @@ const MOODS=[["😍","Feeling Loved"],["🥰","In Love"],["😂","Happy"],["😴
 const ACTS=["Beach Day","Baking","Board Games","Bowling","Billiards","Archery","Movie Night","Cooking","Walking","Gaming"];
 const CATS=["Date Night","Travel","Milestone","Random","Gift","Fight/Make up"];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let sb=null,me=null,coupleId=null,partnerId=null,tab="home",evTab="up",syncError="",isLoading=true;const TG=window.Telegram&&Telegram.WebApp;
+let sb=null,me=null,coupleId=null,partnerId=null,tab="home",evTab="up",syncError="",isLoading=true;
 const S={status:[],cycle:[],miss:[],events:[],diary:[],meta:[],consents:[],
   consentHistory:[],lifecycle:null,partnerCycle:null,dailyQuestion:null,notificationPreferences:null};
 const profilePrefs=()=>S.meta.find(x=>x.id==="u"+me)||{};
@@ -80,7 +79,7 @@ const FA_TEXT={
   "You are offline. Reconnect before saving changes.":"آفلاین هستی. برای ذخیره تغییرات دوباره وصل شو.",
   "Securely connected":"اتصال امن برقرار است","Your data is loaded from your private account.":"اطلاعات از حساب خصوصی تو بارگذاری شده است.",
   "Loading your private data…":"در حال بارگذاری اطلاعات خصوصی…","Connect with your partner":"اتصال به شریک عاطفی",
-  "Open the bot and use /invite to create your private couple space before saving shared features.":"برای ساخت فضای مشترک، ربات را باز کن و دستور /invite را اجرا کن.",
+  "Create a secure invitation from Settings to start your private couple space.":"برای ساخت فضای دونفره، از تنظیمات یک لینک دعوت امن بساز.",
   "No events yet.":"هنوز رویدادی ثبت نشده است.","No diaries yet.":"هنوز خاطره‌ای ثبت نشده است.",
   "Search memories…":"جست‌وجو در خاطرات…","All":"همه","Save":"ذخیره","Close":"بستن",
   "Your miss-you signal is sent.":"پیام دلتنگی فرستاده شد.","Signal saved.":"ثبت شد.",
@@ -152,11 +151,77 @@ function toast(t){const e=document.createElement("div");e.className="toast";e.se
 const APP_CONFIG=window.WANGER_CONFIG||{};
 const SB_URL=typeof APP_CONFIG.SUPABASE_URL==="string"?APP_CONFIG.SUPABASE_URL:"";
 const SB_KEY=typeof APP_CONFIG.SUPABASE_PUBLISHABLE_KEY==="string"?APP_CONFIG.SUPABASE_PUBLISHABLE_KEY:"";
-const AUTH_URL=SB_URL?SB_URL+"/functions/v1/tg-auth":"";
+let authMode="signin";
 function showGate(message){
-  $("#app").innerHTML='<div class="card"><h1>Us 💞</h1><p class="mute">'+esc(message)+'</p></div>';
-  $("#bar").innerHTML="";
-  $("#fab").style.display="none";
+  me=null;coupleId=null;partnerId=null;
+  $("#bar").innerHTML="";$("#fab").style.display="none";
+  document.documentElement.lang="fa";document.documentElement.dir="rtl";
+  $("#app").innerHTML='<section class="card" style="margin-top:9vh"><h1>Wanger Couples 💞</h1><p class="mute">فضای خصوصی دونفره، مستقل از تلگرام</p><p id="authMessage" class="mute" role="status" aria-live="polite">'+esc(message||"برای ورود یا ساخت حساب، ایمیل و گذرواژه را وارد کن.")+'</p><form id="authForm" novalidate><label for="authEmail">ایمیل</label><input id="authEmail" type="email" autocomplete="email" required maxlength="254" placeholder="you@example.com"><label for="authPassword">گذرواژه</label><input id="authPassword" type="password" autocomplete="current-password" required minlength="10" maxlength="128" placeholder="حداقل ۱۰ نویسه"><button class="btn" id="authSubmit" type="submit">ورود</button></form><button class="btn ghost" id="authToggle" type="button" style="margin-top:10px">ساخت حساب جدید</button><button class="chip" id="authReset" type="button" style="margin-top:10px">بازیابی گذرواژه</button></section>';
+  const form=$("#authForm"),email=$("#authEmail"),password=$("#authPassword"),status=$("#authMessage"),submit=$("#authSubmit"),toggle=$("#authToggle");
+  const paint=()=>{submit.textContent=authMode==="signin"?"ورود":"ساخت حساب";password.autocomplete=authMode==="signin"?"current-password":"new-password";toggle.textContent=authMode==="signin"?"ساخت حساب جدید":"بازگشت به ورود";};
+  paint();
+  toggle.onclick=()=>{authMode=authMode==="signin"?"signup":"signin";paint();status.textContent="";};
+  form.onsubmit=async event=>{
+    event.preventDefault();submit.disabled=true;status.textContent="در حال برقراری اتصال امن…";
+    try{
+      if(!sb)throw new Error("سرویس ورود هنوز پیکربندی نشده است.");
+      const address=email.value.trim().toLowerCase(),secret=password.value;
+      if(!address||!email.checkValidity())throw new Error("یک ایمیل معتبر وارد کن.");
+      if(secret.length<10)throw new Error("گذرواژه باید حداقل ۱۰ نویسه داشته باشد.");
+      if(authMode==="signup"){
+        const {data,error}=await sb.auth.signUp({email:address,password:secret,options:{emailRedirectTo:location.origin+location.pathname,data:{display_name:address.split("@")[0]}}});
+        if(error)throw error;
+        if(data.session?.user){await enterApp(data.session.user);return;}
+        status.textContent="حساب ساخته شد. لینک تأیید را از ایمیلت باز کن، سپس با همین ایمیل وارد شو.";
+      }else{
+        const {data,error}=await sb.auth.signInWithPassword({email:address,password:secret});
+        if(error)throw error;
+        await enterApp(data.user);
+      }
+    }catch(error){status.textContent=authErrorMessage(error);}
+    finally{submit.disabled=false;}
+  };
+  $("#authReset").onclick=async()=>{
+    const address=email.value.trim().toLowerCase();
+    if(!address||!email.checkValidity()){status.textContent="ابتدا ایمیل معتبر را وارد کن.";return;}
+    const button=$("#authReset");button.disabled=true;
+    try{
+      const {error}=await sb.auth.resetPasswordForEmail(address,{redirectTo:location.origin+location.pathname+"?recovery=1"});
+      if(error)throw error;
+      status.textContent="اگر این ایمیل حساب داشته باشد، لینک بازیابی برایش ارسال می‌شود.";
+    }catch(error){status.textContent=authErrorMessage(error);}
+    finally{button.disabled=false;}
+  };
+}
+function authErrorMessage(error){
+  const message=String(error?.message||"");
+  if(/invalid login credentials/i.test(message))return "ایمیل یا گذرواژه نادرست است.";
+  if(/already registered|user already registered/i.test(message))return "این ایمیل قبلاً ثبت شده است؛ وارد شو.";
+  if(/password should be|weak password/i.test(message))return "گذرواژه با سیاست امنیتی سرویس مطابقت ندارد.";
+  if(/rate limit|too many requests/i.test(message))return "درخواست‌ها زیاد شده‌اند؛ کمی بعد دوباره تلاش کن.";
+  if(/email not confirmed/i.test(message))return "ابتدا ایمیلت را تأیید کن.";
+  return "ورود انجام نشد. اتصال و تنظیمات احراز هویت را بررسی کن.";
+}
+function showPasswordRecovery(){
+  $("#bar").innerHTML="";$("#fab").style.display="none";
+  $("#app").innerHTML='<section class="card" style="margin-top:9vh"><h1>گذرواژه جدید</h1><p id="recoveryMessage" class="mute" role="status">گذرواژهٔ تازه را وارد کن.</p><form id="recoveryForm"><input id="newPassword" type="password" minlength="10" maxlength="128" autocomplete="new-password" required placeholder="حداقل ۱۰ نویسه"><button class="btn" type="submit">ذخیره گذرواژه</button></form></section>';
+  $("#recoveryForm").onsubmit=async event=>{
+    event.preventDefault();const button=event.currentTarget.querySelector("button");button.disabled=true;
+    try{const value=$("#newPassword").value;if(value.length<10)throw new Error("گذرواژه باید حداقل ۱۰ نویسه داشته باشد.");const {error}=await sb.auth.updateUser({password:value});if(error)throw error;await sb.auth.signOut({scope:"local"});authMode="signin";showGate("گذرواژه تغییر کرد. اکنون وارد شو.");}
+    catch(error){$("#recoveryMessage").textContent=authErrorMessage(error);button.disabled=false;}
+  };
+}
+async function enterApp(user){
+  if(!user?.id)throw new Error("نشست معتبر پیدا نشد.");
+  me=user.id;
+  const params=new URLSearchParams(location.search),inviteToken=params.get("invite");
+  if(inviteToken){
+    try{await WangerData.acceptInvitation(sb,inviteToken);history.replaceState({},document.title,location.pathname);}
+    catch(error){history.replaceState({},document.title,location.pathname);toast("لینک دعوت معتبر نیست یا منقضی شده است.");}
+  }
+  $("#fab").style.display="";
+  try{await load();}catch(error){me=null;throw error;}
+  isLoading=false;render();
 }
 async function put(n,id,data){
   try{
@@ -172,7 +237,7 @@ async function put(n,id,data){
     return true;
   }catch(error){
     console.error("Wanger save failed:",error);
-    toast(error.message==="couple_required"?"Join your partner first with /invite in the bot.":
+    toast(error.message==="couple_required"?"Create an invitation from Settings to connect with your partner.":
       error.message==="offline"?"You are offline. Reconnect before saving.":
       error.message==="cycle_length_invalid"?"Cycle length must be between 15 and 60 days.":
       error.message==="cycle_start_invalid"?"The cycle start date cannot be in the future.":
@@ -210,132 +275,24 @@ document.addEventListener("visibilitychange",async()=>{
   finally{isLoading=false;render()}
 });
 (async()=>{
-  if(!TG){
-    showGate("Open this app inside Telegram. Web access is disabled.");
-    return;
-  }
-  TG.ready();
-  TG.expand();
-
-  const initData=TG.initData;
-
-  // Cover private content while the Mini App is inactive. On reactivation,
-  // force a fresh launch/auth flow if Telegram supplies different initData.
-  // Telegram does not expose a dedicated initData-changed event.
-  let inactiveCover=null;
-  const lockWhileInactive=()=>{
-    if(inactiveCover)return;
-    inactiveCover=document.createElement("div");
-    inactiveCover.setAttribute("role","status");
-    inactiveCover.setAttribute("aria-live","polite");
-    inactiveCover.textContent="Us is paused while Telegram is inactive.";
-    Object.assign(inactiveCover.style,{
-      position:"fixed",inset:"0",zIndex:"99999",display:"grid",
-      placeItems:"center",padding:"24px",textAlign:"center",
-      background:"var(--bg)",color:"var(--ink)",fontSize:"16px"
-    });
-    document.body.appendChild(inactiveCover);
-  };
-  const unlockAfterActivation=()=>{
-    if(TG.initData!==initData){
-      // A different Telegram launch context must never inherit this session.
-      window.location.reload();
-      return;
+  if(!SB_URL||!SB_KEY){showGate("تنظیمات عمومی Supabase در محیط انتشار موجود نیست.");return;}
+  if(!window.supabase?.createClient){showGate("کتابخانهٔ اتصال امن بارگذاری نشد.");return;}
+  sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:"pkce"}});
+  sb.auth.onAuthStateChange((event,session)=>{
+    if(event==="PASSWORD_RECOVERY"){showPasswordRecovery();return;}
+    if(event==="SIGNED_OUT"){
+      revokePhotoObjectUrls();me=null;coupleId=null;partnerId=null;syncError="";
+      Object.keys(S).forEach(key=>{if(Array.isArray(S[key]))S[key]=[];else S[key]=null});
+      showGate("از حساب خارج شدی.");
     }
-    inactiveCover?.remove();
-    inactiveCover=null;
-  };
-  if(typeof TG.onEvent==="function"){
-    TG.onEvent("deactivated",lockWhileInactive);
-    TG.onEvent("activated",unlockAfterActivation);
-  }
-
-
-  if(!initData){
-    showGate("Telegram did not provide a valid launch session. Close the app and reopen it from the bot.");
-    return;
-  }
-
+  });
   try{
-    if(!SB_URL||!SB_KEY){
-      throw new Error("This app is not configured for a Supabase environment. Please try again later.");
-    }
-    if(!window.supabase?.createClient){
-      throw new Error("Supabase client library failed to load.");
-    }
-
-    sb=supabase.createClient(SB_URL,SB_KEY,{
-      auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}
-    });
-
-    // Remove any session left by a different Telegram account on this WebView.
-    // A fresh, server-verified Telegram launch is required for every app entry.
-    const {error:clearSessionError}=await sb.auth.signOut({scope:"local"});
-    if(clearSessionError){
-      throw new Error("The previous local session could not be cleared safely.");
-    }
-
-    const authResponse=await fetch(AUTH_URL,{
-      method:"POST",
-      headers:{
-        "Content-Type":"application/json",
-        "apikey":SB_KEY
-      },
-      body:JSON.stringify({initData}),
-      cache:"no-store",
-      redirect:"error",
-      referrerPolicy:"no-referrer"
-    });
-
-    if(!authResponse.ok){
-      const safeMessage=authResponse.status===401
-        ?"Telegram session is invalid or expired. Reopen the Mini App from Telegram."
-        :"Secure sign-in is temporarily unavailable. Check the authentication function setup.";
-      throw new Error(safeMessage);
-    }
-
-    const authResult=await authResponse.json();
-    if(
-      typeof authResult?.token_hash!=="string"||
-      authResult.token_hash.trim().length===0||
-      authResult.token_hash.length>4096||
-      authResult.verify_type!=="magiclink"
-    ){
-      throw new Error("The authentication server returned an invalid sign-in proof.");
-    }
-
-    const {data:sessionData,error:sessionError}=await sb.auth.verifyOtp({
-      token_hash:authResult.token_hash,
-      type:"magiclink"
-    });
-    if(sessionError||!sessionData?.user||!sessionData?.session?.access_token||!sessionData?.session?.refresh_token){
-      throw new Error("Supabase could not establish a complete verified user session.");
-    }
-
-    me=sessionData.user.id;
-
-    // If Supabase later invalidates this session (for example, refresh-token
-    // revocation), immediately clear in-memory app data and return to the gate.
-    sb.auth.onAuthStateChange((event)=>{
-      if(event==="SIGNED_OUT"){
-        revokePhotoObjectUrls();
-        me=null;
-        Object.values(S).forEach(items=>{if(Array.isArray(items))items.splice(0,items.length)});
-        S.partnerCycle=null;S.lifecycle=null;S.consentHistory=[];S.consents=[];
-        coupleId=null;partnerId=null;syncError="";
-        showGate("Your secure session has ended. Reopen the Mini App from Telegram to sign in again.");
-      }
-    });
-
-    $("#fab").style.display="";
-    try{await load();}catch(syncFailure){syncError="Data could not be loaded. Check the connection and retry."}
-    isLoading=false;
-    render();
-  }catch(error){
-    console.error("Mini App authentication failed:",error);
-    showGate(error instanceof Error?error.message:"Secure sign-in failed. Please reopen the app.");
-  }
-})();
+    const {data,error}=await sb.auth.getSession();if(error)throw error;
+    if(data.session?.user){await enterApp(data.session.user);return;}
+    if(new URLSearchParams(location.search).has("recovery")){showGate("لینک بازیابی نامعتبر یا منقضی شده است.");return;}
+    authMode="signin";showGate("برای استفاده از نسخهٔ وب وارد حساب شو یا حساب تازه بساز.");
+  }catch(error){console.error("Web authentication initialization failed:",error);showGate(authErrorMessage(error));}
+})(); 
 const mine=n=>S[n].find(x=>x.id===me);
 const theirs=n=>S[n].find(x=>x.id!==me&&x.id!=="couple");
 function pname(id){if(!id)return "Partner";const m=S.meta.find(x=>x.id==="u"+id);return (m&&(m.nick||m.name))||"Partner"}
@@ -510,7 +467,7 @@ function cycleSheet(){
 }
 function settings(){
   const since=(S.meta.find(x=>x.id==="couple")||{}).since||"",prefs=profilePrefs();
-  const s=sheet('<h3>Settings</h3><div class="mute">Together since</div><input id="sn" type="date" value="'+esc(since)+'"><label class="mute" for="locale">Language</label><select id="locale"><option value="fa" '+(prefs.locale==="fa"?"selected":"")+'>فارسی</option><option value="en" '+(prefs.locale==="en"?"selected":"")+'>English</option></select><label class="mute" for="timezone">Timezone (IANA)</label><input id="timezone" maxlength="80" value="'+esc(prefs.tz||Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC")+'" placeholder="Europe/Paris"><div class="mute">Use a timezone such as Europe/Paris or Asia/Tehran.</div><div class="mute">Theme</div><div id="th"><span class="chip" data-v="">System</span><span class="chip" data-v="light">Light</span><span class="chip" data-v="dark">Dark</span></div><div class="mute" style="margin-top:8px">Privacy, relationship and account controls</div><button class="btn ghost" id="privacy" style="margin-top:8px">Privacy & sharing</button><button class="btn ghost" id="relationship" style="margin-top:8px">Relationship & invitations</button><button class="btn ghost" id="export" style="margin-top:8px">Export my data</button><button class="btn ghost" id="delete" style="margin-top:8px;color:#b42318">Delete my account</button>',async s=>{
+  const s=sheet('<h3>Settings</h3><div class="mute">Together since</div><input id="sn" type="date" value="'+esc(since)+'"><label class="mute" for="locale">Language</label><select id="locale"><option value="fa" '+(prefs.locale==="fa"?"selected":"")+'>فارسی</option><option value="en" '+(prefs.locale==="en"?"selected":"")+'>English</option></select><label class="mute" for="timezone">Timezone (IANA)</label><input id="timezone" maxlength="80" value="'+esc(prefs.tz||Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC")+'" placeholder="Europe/Paris"><div class="mute">Use a timezone such as Europe/Paris or Asia/Tehran.</div><div class="mute">Theme</div><div id="th"><span class="chip" data-v="">System</span><span class="chip" data-v="light">Light</span><span class="chip" data-v="dark">Dark</span></div><div class="mute" style="margin-top:8px">Privacy, relationship and account controls</div><button class="btn ghost" id="privacy" style="margin-top:8px">Privacy & sharing</button><button class="btn ghost" id="relationship" style="margin-top:8px">Relationship & invitations</button><button class="btn ghost" id="export" style="margin-top:8px">Export my data</button><button class="btn ghost" id="delete" style="margin-top:8px;color:#b42318">Delete my account</button><button class="btn ghost" id="signout" style="margin-top:8px">Sign out</button>',async s=>{
     const tz=s.querySelector("#timezone").value.trim(),locale=s.querySelector("#locale").value,v=s.querySelector("#sn").value;
     try{new Intl.DateTimeFormat("en",{timeZone:tz}).format(new Date())}catch(_){toast("Enter a valid IANA timezone.");return false}
     try{await WangerData.save(sb,me,coupleId,"settings",{since:v,tz,locale});await load();render();toast("Preferences saved.");}
@@ -525,6 +482,7 @@ function settings(){
   s.querySelector("#relationship").onclick=relationshipSettings;
   s.querySelector("#export").onclick=exportMyData;
   s.querySelector("#delete").onclick=deleteAccountSheet;
+  s.querySelector("#signout").onclick=async()=>{const {error}=await sb.auth.signOut();if(error)toast("Could not sign out. Retry.");};
   s.querySelectorAll("#th .chip").forEach(chip=>chip.onclick=()=>{
     s.querySelectorAll("#th .chip").forEach(x=>x.classList.remove("on"));
     chip.classList.add("on");
@@ -548,7 +506,7 @@ function relationshipSettings(){
   const inviteHtml=invites.length?invites.map(item=>
     '<div class="card row sp" style="box-shadow:none"><div><b>Pending invitation</b><div class="mute">Expires '+esc(new Date(item.expires_at).toLocaleString())+'</div></div><button class="chip" data-revoke="'+esc(item.id)+'">Revoke</button></div>'
   ).join(""):'<div class="mute">No active invitations created by you.</div>';
-  const s=sheet('<h3>Relationship & invitations</h3><div class="card"><b>Active relationship</b><div class="mute">'+Number(life.active_member_count||1)+' active member(s). Leaving revokes sharing for both people and invalidates pending invitations.</div></div><h3>Invitations</h3>'+inviteHtml+'<div class="mute">To create a new invitation, open the Wanger Couples bot and send /invite. Only the invitation owner can revoke it.</div><button class="btn ghost" id="leave" style="margin-top:18px;color:#b42318">Leave this couple</button>');
+  const s=sheet('<h3>Relationship & invitations</h3><div class="card"><b>Active relationship</b><div class="mute">'+Number(life.active_member_count||1)+' active member(s). Leaving revokes sharing for both people and invalidates pending invitations.</div></div><h3>Invitations</h3>'+inviteHtml+'<div class="mute">Create a secure invitation here and share its one-time link with your partner. Only the invitation owner can revoke it.</div><button class="btn ghost" id="leave" style="margin-top:18px;color:#b42318">Leave this couple</button>');
   s.querySelectorAll("[data-revoke]").forEach(button=>button.onclick=async()=>{
     button.disabled=true;
     try{
