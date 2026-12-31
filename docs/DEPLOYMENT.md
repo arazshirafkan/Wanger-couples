@@ -64,7 +64,7 @@ The primary Wanger domain is `https://wanger.uk`. Wanger Couples is a product-sp
 - Primary Wanger website: `https://wanger.uk`
 - Wanger Couples Mini App: `https://couples.wanger.uk`
 
-- Attach `couples.wanger.com` to the Cloudflare Pages project through the Pages custom-domain workflow after the Pages project exists.
+- Attach `couples.wanger.uk` to the Cloudflare Pages project through the Pages custom-domain workflow after the Pages project exists.
 - Set the bot host's `APP_URL` to `https://couples.wanger.uk`.
 - Set the `ALLOWED_ORIGIN` secret for both `tg-auth` and `delete-account` to the exact origin `https://couples.wanger.uk` (no trailing slash or path).
 - Confirm Telegram's Mini App/menu-button URL uses the same HTTPS URL.
@@ -114,7 +114,7 @@ Use [docs/TEST_PLAN.md](TEST_PLAN.md) as the authoritative disposable-environmen
 ## Release checklist
 
 - [ ] Correct environment variables configured in trusted secret stores.
-- [ ] Production Pages custom domain `couples.wanger.com` is attached and TLS is valid.
+- [ ] Production Pages custom domain `couples.wanger.uk` is attached and TLS is valid.
 - [ ] Frontend build variables point to the verified production Supabase project; no service-role key is present in frontend configuration.
 - [ ] Bot `APP_URL`, Telegram Mini App URL and Edge Function `ALLOWED_ORIGIN` all use the exact production origin `https://couples.wanger.uk`.
 - [ ] Supabase Auth custom access-token hook enabled and tested.
