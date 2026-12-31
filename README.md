@@ -49,14 +49,13 @@ See [Roadmap](docs/ROADMAP.md) for phase status and outstanding acceptance gates
 - Consent must be explicit, revocable and checked at read time.
 - Do not enable real users until email authentication, invitation lifecycle and two-user privacy flows pass end-to-end tests.
 
-## Telegram bot
+## Web-first authentication and invitations
 
-The bot is a trusted adapter. It must not read or write legacy tables such as `members`, `docs`, `questions_sent` or the legacy `answers` structure.
-
-- `/start` opens the Mini App. Telegram identity is verified by the `tg-auth` Edge Function when the Mini App opens.
-- `/invite` requires the user to have opened the Mini App at least once. It creates a couple if needed and issues a random, one-use invitation. Only a SHA-256 hash of the invitation token is stored.
-- `/start <invite-token>` accepts an invitation after the recipient authenticates in the Mini App. The database RPC validates expiry, revocation, single use and membership limits.
-- Daily-question reminders are queued by the Phase 4 scheduler and delivered by the Phase 5 Outbox worker. Telegram `sendMessage` cannot guarantee exactly-once delivery.
+- Sign-up, email verification, password sign-in, password recovery, session restore and sign-out are handled by Supabase Auth.
+- A database trigger creates a profile for each new Auth user; `profiles.tg_id` is nullable.
+- Invitation links contain a random one-time token. The browser hashes it with SHA-256 before sending it to an authenticated RPC; only the hash is stored.
+- The authenticated RPCs create a couple for the inviter if needed, enforce the two-member limit under a row lock, and reject self-joins, expired links and users already in another couple.
+- Telegram is not required for sign-up, pairing, daily questions or core web features. The bot and Telegram-specific delivery remain optional adapters.
 
 ## Server-side environment
 
