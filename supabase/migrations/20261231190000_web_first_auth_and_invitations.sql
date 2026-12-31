@@ -123,8 +123,10 @@ begin
   where i.token_hash = p_token_hash
   for update;
 
-  if not found
-    or invitation.used_at is not null
+  if not found then
+    raise exception 'invalid_invitation';
+  end if;
+  if invitation.used_at is not null
     or invitation.revoked_at is not null
     or invitation.expires_at <= now()
     or invitation.created_by = caller
