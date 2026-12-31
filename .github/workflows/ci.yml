@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main, security-architecture, frontend-auth-integration, phase-0-stabilization]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile bot
+        run: python -m compileall -q bot
+      - name: Check Mini App inline JavaScript syntax
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("web/index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>", html, re.I | re.S)
+          if not scripts or not scripts[-1].strip():
+              raise SystemExit("No inline Mini App script found")
+          Path("/tmp/wanger-couples-app.js").write_text(scripts[-1], encoding="utf-8")
+          PY
+          node --check /tmp/wanger-couples-app.js
+
+  database:
+    name: PostgreSQL migration and RLS tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: wanger_couples_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d wanger_couples_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Create test auth roles and schema
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d wanger_couples_test -v ON_ERROR_STOP=1 -f tests/mock_supabase.sql
+      - name: Apply migrations to disposable PostgreSQL
+        env:
+          PGPASSWORD: postgres
+        run: |
+          for migration in supabase/migrations/*.sql; do
+            echo "Applying $migration"
+            psql -h localhost -U postgres -d wanger_couples_test -v ON_ERROR_STOP=1 -f "$migration"
+          done
+      - name: Run RLS and domain tests
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d wanger_couples_test -v ON_ERROR_STOP=1 -f tests/rls_test.sql
+
+  telegram-auth:
+    name: Telegram auth HMAC test vectors
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check Telegram auth Edge Function
+        run: deno check supabase/functions/tg-auth/index.ts
+      - name: Verify official Telegram HMAC vectors
+        run: deno test supabase/functions/tg-auth/index_test.ts
