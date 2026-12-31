@@ -41,8 +41,19 @@ test("rejects a Supabase secret key", () => {
   }), /service-role key is forbidden/);
 });
 
-test("rejects missing configuration", () => {
+test("rejects missing configuration by default", () => {
   assert.throws(() => normalizeSupabaseConfig({}), /are required/);
+});
+
+test("allows an explicitly unconfigured preview without inventing credentials", () => {
+  assert.deepEqual(normalizeSupabaseConfig({ ALLOW_UNCONFIGURED_BUILD: "true" }), {
+    SUPABASE_URL: "",
+    SUPABASE_PUBLISHABLE_KEY: ""
+  });
+  assert.throws(() => normalizeSupabaseConfig({
+    ALLOW_UNCONFIGURED_BUILD: "true",
+    SUPABASE_URL: "https://example-project.supabase.co"
+  }), /are required/);
 });
 
 test("rejects non-HTTPS project URLs", () => {
