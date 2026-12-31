@@ -169,7 +169,7 @@ function showGate(message){
       if(!address||!email.checkValidity())throw new Error("یک ایمیل معتبر وارد کن.");
       if(secret.length<10)throw new Error("گذرواژه باید حداقل ۱۰ نویسه داشته باشد.");
       if(authMode==="signup"){
-        const {data,error}=await sb.auth.signUp({email:address,password:secret,options:{emailRedirectTo:location.origin+location.pathname,data:{display_name:address.split("@")[0]}}});
+        const {data,error}=await sb.auth.signUp({email:address,password:secret,options:{emailRedirectTo:location.href,data:{display_name:address.split("@")[0]}}});
         if(error)throw error;
         if(data.session?.user){await enterApp(data.session.user);return;}
         status.textContent="حساب ساخته شد. لینک تأیید را از ایمیلت باز کن، سپس با همین ایمیل وارد شو.";
