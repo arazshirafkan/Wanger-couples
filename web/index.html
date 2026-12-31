@@ -223,12 +223,13 @@ async function enterApp(user){
   $("#fab").style.display="";
   try{await load();}catch(error){me=null;throw error;}
   isLoading=false;render();
-  if(pendingInviteToken)promptInvitationAcceptance(user);
+  if(pendingInviteToken){if(coupleId){pendingInviteToken=null;toast("این حساب از قبل عضو یک فضای دونفره است.");}else promptInvitationAcceptance(user);}
 }
 function promptInvitationAcceptance(user){
   const token=pendingInviteToken;if(!token)return;
   const s=sheet('<h3>پذیرش دعوت دونفره</h3><p>حساب واردشده:</p><div class="card"><b>'+esc(user.email||"ایمیل تأییدشده")+'</b></div><p>با پذیرش این دعوت، حساب بالا به فضای دونفره متصل می‌شود. لینک فقط یک‌بار قابل استفاده است.</p><button class="btn" id="acceptInvite" type="button">پذیرش دعوت</button><button class="btn ghost" id="declineInvite" type="button" style="margin-top:8px">فعلاً نه</button>',null);
   s.querySelector("#declineInvite").onclick=()=>{pendingInviteToken=null;s.remove();};
+  s.querySelector("#cl").onclick=()=>{pendingInviteToken=null;s.remove();};
   s.querySelector("#acceptInvite").onclick=async()=>{
     const button=s.querySelector("#acceptInvite");button.disabled=true;
     try{
