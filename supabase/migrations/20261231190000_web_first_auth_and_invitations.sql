@@ -60,6 +60,9 @@ begin
     raise exception 'profile_missing';
   end if;
 
+  -- Serialize first-time couple creation for this user.
+  perform pg_advisory_xact_lock(hashtextextended(caller::text, 0));
+
   select cm.couple_id into target_couple
   from public.couple_members cm
   where cm.user_id = caller and cm.left_at is null
