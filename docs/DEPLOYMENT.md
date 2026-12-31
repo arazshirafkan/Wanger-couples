@@ -52,7 +52,7 @@ Configure these **public browser build variables**:
 - `SUPABASE_URL`: HTTPS URL of the dedicated staging or production Supabase project.
 - `SUPABASE_PUBLISHABLE_KEY`: modern `sb_publishable_` key (legacy `anon` is accepted only for compatibility).
 
-Use build command `node scripts/build_web_config.mjs` and output directory `web`. The generated `web/config.js` is git-ignored. The build script rejects service-role and Supabase secret keys. Never configure `SUPABASE_SERVICE_KEY`, `SUPABASE_SERVICE_ROLE_KEY` or `SERVICE_ROLE_KEY` as frontend variables.
+Use repository root as the Pages root directory, build command `node scripts/build_web_config.mjs`, and output directory `web`. Preview builds may set `ALLOW_UNCONFIGURED_BUILD=true` only to display the non-interactive setup notice; never set it for production. Production must have valid `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` values. The generated `web/config.js` is git-ignored. The build script rejects service-role and Supabase secret keys. Never configure `SUPABASE_SERVICE_KEY`, `SUPABASE_SERVICE_ROLE_KEY` or `SERVICE_ROLE_KEY` as frontend variables.
 
 Use separate project values for Preview/Staging and Production. The web app uses Supabase Auth email/password with PKCE. Set the Auth **Site URL** and **Redirect URLs** to the exact staging and production HTTPS origins. Keep email confirmation enabled for public sign-up. The reset-password redirect must also be allowlisted.
 
