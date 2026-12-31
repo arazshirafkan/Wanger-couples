@@ -57,13 +57,16 @@ Set the Pages build command to `node scripts/build_web_config.mjs` and the outpu
 
 Use separate Supabase projects and separate variable values for Preview/Staging and Production. Do not deploy the frontend until the selected project has passed the full ordered migration chain and two-user acceptance tests.
 
-## Wanger custom domain
+## Wanger domain hierarchy
 
-The approved product URL is `https://couples.wanger.com`.
+The primary Wanger domain is `https://wanger.uk`. Wanger Couples is a product-specific subdomain at `https://couples.wanger.uk`; it is not the root domain.
+
+- Primary Wanger website: `https://wanger.uk`
+- Wanger Couples Mini App: `https://couples.wanger.uk`
 
 - Attach `couples.wanger.com` to the Cloudflare Pages project through the Pages custom-domain workflow after the Pages project exists.
-- Set the bot host's `APP_URL` to `https://couples.wanger.com`.
-- Set the `ALLOWED_ORIGIN` secret for both `tg-auth` and `delete-account` to the exact origin `https://couples.wanger.com` (no trailing slash or path).
+- Set the bot host's `APP_URL` to `https://couples.wanger.uk`.
+- Set the `ALLOWED_ORIGIN` secret for both `tg-auth` and `delete-account` to the exact origin `https://couples.wanger.uk` (no trailing slash or path).
 - Confirm Telegram's Mini App/menu-button URL uses the same HTTPS URL.
 - Keep Preview/Staging on a separate hostname and use its exact origin in the corresponding staging Edge Function secrets.
 - Do not create or alter DNS records manually until Cloudflare Pages presents the required target and validation state.
@@ -113,7 +116,7 @@ Use [docs/TEST_PLAN.md](TEST_PLAN.md) as the authoritative disposable-environmen
 - [ ] Correct environment variables configured in trusted secret stores.
 - [ ] Production Pages custom domain `couples.wanger.com` is attached and TLS is valid.
 - [ ] Frontend build variables point to the verified production Supabase project; no service-role key is present in frontend configuration.
-- [ ] Bot `APP_URL`, Telegram Mini App URL and Edge Function `ALLOWED_ORIGIN` all use the exact production origin `https://couples.wanger.com`.
+- [ ] Bot `APP_URL`, Telegram Mini App URL and Edge Function `ALLOWED_ORIGIN` all use the exact production origin `https://couples.wanger.uk`.
 - [ ] Supabase Auth custom access-token hook enabled and tested.
 - [ ] Migrations applied and RLS tests pass in staging.
 - [ ] Telegram authentication E2E passes.
