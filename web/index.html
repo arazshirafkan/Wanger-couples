@@ -288,8 +288,9 @@ document.addEventListener("visibilitychange",async()=>{
   });
   try{
     const {data,error}=await sb.auth.getSession();if(error)throw error;
-    if(data.session?.user){await enterApp(data.session.user);return;}
-    if(new URLSearchParams(location.search).has("recovery")){showGate("لینک بازیابی نامعتبر یا منقضی شده است.");return;}
+    const recoveryFlow=new URLSearchParams(location.search).has("recovery");
+    if(data.session?.user){if(recoveryFlow){showPasswordRecovery();return;}await enterApp(data.session.user);return;}
+    if(recoveryFlow){showGate("لینک بازیابی نامعتبر یا منقضی شده است.");return;}
     authMode="signin";showGate("برای استفاده از نسخهٔ وب وارد حساب شو یا حساب تازه بساز.");
   }catch(error){console.error("Web authentication initialization failed:",error);showGate(authErrorMessage(error));}
 })(); 
