@@ -1,7 +1,7 @@
 # Wanger Couples — Release Preflight Snapshot
 
 **Audit date:** 31 December 2026  
-**Target product URL:** `https://couples.wanger.com`  
+**Target product URL:** `https://couples.wanger.uk`  
 **Status:** Not approved for production deployment
 
 This snapshot records the repository and connected Supabase checks performed for release preparation. It is an engineering record, not a legal or independent security certification.
@@ -43,9 +43,10 @@ The old project's security advisor also reports 39 publicly executable `SECURITY
 
 ## 4. Domain and hosting target
 
-- Product URL: `https://couples.wanger.com`
-- Bot `APP_URL`: `https://couples.wanger.com`
-- Edge Function `ALLOWED_ORIGIN`: exact origin `https://couples.wanger.com`
+- Primary Wanger domain: `https://wanger.uk`
+- Wanger Couples product URL: `https://couples.wanger.uk`
+- Bot `APP_URL`: `https://couples.wanger.uk`
+- Edge Function `ALLOWED_ORIGIN`: exact origin `https://couples.wanger.uk`
 - Cloudflare Pages build output: `web`
 - Cloudflare Pages build command: `node scripts/build_web_config.mjs`
 
@@ -74,7 +75,8 @@ The domain, Pages project, DNS, TLS, Telegram menu URL and Edge Function secrets
 - Added validation tests for HTTPS project URLs and publishable/legacy-anon key formats, including rejection of service-role and secret keys.
 - Added CI coverage for the configuration generator.
 - Strengthened static release preflight to require generated configuration and reject hard-coded frontend project settings.
-- Set the bot example's production `APP_URL` to `https://couples.wanger.com`.
+- Set the bot example's production `APP_URL` to `https://couples.wanger.uk`.
+- Documented `wanger.uk` as the primary Wanger domain and `couples.wanger.uk` as the Wanger Couples product subdomain.
 - Documented Cloudflare Pages configuration and exact production origin requirements.
 
 No production deployment, DNS mutation, Telegram bot change, Supabase migration or live data mutation was performed.
