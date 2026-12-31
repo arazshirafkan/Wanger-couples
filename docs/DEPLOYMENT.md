@@ -12,7 +12,7 @@ Maintain at least:
 2. **Development/staging**: separate Supabase project and Telegram test bot where practical.
 3. **Production**: isolated Supabase project and trusted bot host with restricted access.
 
-## Bot runtime variables
+## Optional Telegram bot runtime variables
 
 From `bot/.env.example`:
 
@@ -94,7 +94,7 @@ The Mini App now requires these database objects to exist before the new fronten
 - `partner_cycle_view(uuid)`
 - `set_consent(uuid,text,boolean)`
 
-The generated `web/config.js` must identify the same Supabase project where the complete migration chain and `tg-auth` Edge Function are deployed. The publishable key is public by design; the service-role key is not. Never point the frontend at a project whose schema has not passed the integrated migration and RLS tests.
+The generated `web/config.js` must identify the same Supabase project where the complete migration chain and Auth configuration are deployed. The standalone web flow does not require the `tg-auth` Edge Function. The publishable key is public by design; the service-role key is not. Never point the frontend at a project whose schema has not passed the integrated migration and RLS tests.
 
 ## Bot checks
 
