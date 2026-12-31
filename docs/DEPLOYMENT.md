@@ -40,6 +40,36 @@ The account deletion function `supabase/functions/delete-account/index.ts` uses:
 
 Set these in the Supabase Edge Function secret store. Confirm the origin is the exact deployed Mini App origin. Do not place service-role values in frontend build variables.
 
+## Frontend build configuration
+
+The Mini App does not contain a hard-coded Supabase project URL or key. Cloudflare Pages generates `web/config.js` at build time with:
+
+```bash
+node scripts/build_web_config.mjs
+```
+
+Configure these **public browser build variables** in the Pages project:
+
+- `SUPABASE_URL`: HTTPS URL of the Supabase project whose ordered migrations and Edge Functions are deployed.
+- `SUPABASE_PUBLISHABLE_KEY`: Supabase `sb_publishable_` key (a legacy `anon` key is accepted for compatibility).
+
+Set the Pages build command to `node scripts/build_web_config.mjs` and the output directory to `web`. The generated `web/config.js` is git-ignored and must never be committed. The build script rejects service-role JWTs and Supabase secret keys. **Never** configure `SUPABASE_SERVICE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, or `SERVICE_ROLE_KEY` as a frontend build variable.
+
+Use separate Supabase projects and separate variable values for Preview/Staging and Production. Do not deploy the frontend until the selected project has passed the full ordered migration chain and two-user acceptance tests.
+
+## Wanger custom domain
+
+The approved product URL is `https://couples.wanger.com`.
+
+- Attach `couples.wanger.com` to the Cloudflare Pages project through the Pages custom-domain workflow after the Pages project exists.
+- Set the bot host's `APP_URL` to `https://couples.wanger.com`.
+- Set the `ALLOWED_ORIGIN` secret for both `tg-auth` and `delete-account` to the exact origin `https://couples.wanger.com` (no trailing slash or path).
+- Confirm Telegram's Mini App/menu-button URL uses the same HTTPS URL.
+- Keep Preview/Staging on a separate hostname and use its exact origin in the corresponding staging Edge Function secrets.
+- Do not create or alter DNS records manually until Cloudflare Pages presents the required target and validation state.
+
+The custom domain is a release target, not evidence that DNS, Pages, Telegram or Edge Functions are already configured.
+
 ## Database setup
 
 - Review migrations in timestamp order.
@@ -61,7 +91,7 @@ The Mini App now requires these database objects to exist before the new fronten
 - `partner_cycle_view(uuid)`
 - `set_consent(uuid,text,boolean)`
 
-The existing `SB_URL` and publishable key in `web/index.html` must identify the same Supabase project where the migrations and `tg-auth` Edge Function are deployed. The key is public by design; the service-role key is not.
+The generated `web/config.js` must identify the same Supabase project where the complete migration chain and `tg-auth` Edge Function are deployed. The publishable key is public by design; the service-role key is not. Never point the frontend at a project whose schema has not passed the integrated migration and RLS tests.
 
 ## Bot checks
 
@@ -81,7 +111,9 @@ Use [docs/TEST_PLAN.md](TEST_PLAN.md) as the authoritative disposable-environmen
 ## Release checklist
 
 - [ ] Correct environment variables configured in trusted secret stores.
-- [ ] Mini App origin matches `ALLOWED_ORIGIN`.
+- [ ] Production Pages custom domain `couples.wanger.com` is attached and TLS is valid.
+- [ ] Frontend build variables point to the verified production Supabase project; no service-role key is present in frontend configuration.
+- [ ] Bot `APP_URL`, Telegram Mini App URL and Edge Function `ALLOWED_ORIGIN` all use the exact production origin `https://couples.wanger.com`.
 - [ ] Supabase Auth custom access-token hook enabled and tested.
 - [ ] Migrations applied and RLS tests pass in staging.
 - [ ] Telegram authentication E2E passes.
