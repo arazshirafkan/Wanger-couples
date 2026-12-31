@@ -27,5 +27,6 @@ test("invitation acceptance is explicit and the token is removed from the addres
   assert.match(html, /history\.replaceState/);
   assert.match(data, /create_my_invitation/);
   assert.match(data, /accept_couple_invitation/);
-  assert.match(data, /SHA-256/);
+  assert.match(data, /sha256Hex/);
+  assert.match(data, /crypto\.subtle\.digest/);
 });
