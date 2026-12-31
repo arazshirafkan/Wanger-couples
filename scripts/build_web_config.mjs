@@ -28,6 +28,9 @@ export function normalizeSupabaseConfig(env) {
     : "";
 
   if (!rawUrl || !key) {
+    if (env.ALLOW_UNCONFIGURED_BUILD === "true" && !rawUrl && !key) {
+      return { SUPABASE_URL: "", SUPABASE_PUBLISHABLE_KEY: "" };
+    }
     throw new Error("SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY are required.");
   }
 
