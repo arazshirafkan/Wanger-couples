@@ -48,6 +48,7 @@ jobs:
           node --check /tmp/wanger-couples-app.js
           node --check web/data.js
           node --test tests/frontend_data_test.cjs
+          node --test tests/web_auth_ui_test.cjs
           node --test tests/build_web_config_test.mjs
 
   database:
