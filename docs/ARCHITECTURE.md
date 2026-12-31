@@ -7,7 +7,7 @@ The `phase-6-integration` branch contains the integrated implementation for Phas
 ## System boundaries
 
 - **Telegram Bot (`bot/`)**: trusted server-side adapter for Telegram commands, invitation flow and notification delivery.
-- **Telegram Mini App (`web/`)**: browser UI opened inside Telegram. Treat all client input as untrusted.
+- **standalone web app (`web/`)**: browser UI opened inside Telegram. Treat all client input as untrusted.
 - **Supabase Auth**: application identity and session provider.
 - **Supabase Edge Functions (`supabase/functions/`)**: `tg-auth` validates Telegram WebApp `initData`; `delete-account` validates the signed-in user and performs server-side Auth deletion.
 - **PostgreSQL (`supabase/migrations/`)**: canonical persistence layer, constraints, security-definer RPCs and RLS.
@@ -15,7 +15,7 @@ The `phase-6-integration` branch contains the integrated implementation for Phas
 
 ## Authentication flow (implemented; live integration unverified)
 
-1. The Mini App reads Telegram's `initData` from the Telegram WebApp SDK.
+1. The web app reads Telegram's `initData` from the Telegram WebApp SDK.
 2. The browser sends the signed value to `tg-auth`.
 3. The Edge Function checks request origin, method, content type and body size; parses unique fields; verifies Telegram HMAC; and rejects stale or future timestamps.
 4. It applies a database-backed rate limit and one-time replay reservation.
@@ -26,7 +26,7 @@ The `phase-6-integration` branch contains the integrated implementation for Phas
 
 - PostgreSQL is the source of truth.
 - RLS is the authorization boundary for authenticated client access.
-- Service-role credentials are server-only and must never be shipped to the Mini App.
+- Service-role credentials are server-only and must never be shipped to the web app.
 - Couple membership and consent are separate concepts. Membership alone must not imply consent to share private data.
 - Leaving a couple revokes active sharing consents and unused invitations.
 - The legacy schema is reference-only and must not be applied.
@@ -55,7 +55,7 @@ The `phase-6-integration` branch contains the integrated implementation for Phas
 ## Phase 3 — Core couple experience
 
 - Home, Mood, Diary, Events and Profile use the authenticated Supabase adapter; writes are not cached as successful local-only changes.
-- Shared events have birthday, anniversary and custom types and repeat annually in the Mini App's upcoming-date view.
+- Shared events have birthday, anniversary and custom types and repeat annually in the web app's upcoming-date view.
 - `miss_you_signals` stores at most one signal per active user/couple/local day. The authenticated RPC returns aggregate counts only; no message text or partner activity history is exposed.
 - `update_my_preferences` validates the selected IANA timezone and `fa`/`en` locale, then updates profile and relationship date in one transaction.
 - Date boundaries for upcoming dates and daily signals use the selected timezone. Persian mode sets document language and RTL direction and translates core controls.
