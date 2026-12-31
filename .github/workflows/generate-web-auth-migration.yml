@@ -1,0 +1,49 @@
+name: Generate web-first auth migration
+
+on:
+  push:
+    branches:
+      - feature/web-first-standalone
+
+permissions:
+  contents: write
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/web-first-standalone
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: 3.8.0
+
+      - name: Generate migration using Supabase CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f docs/WEB_FIRST_AUTH_MIGRATION.sql ]; then
+            echo "No migration proposal is waiting for CLI generation."
+            exit 0
+          fi
+
+          supabase --version
+          supabase migration --help
+          supabase migration new --help
+          supabase migration new web_first_auth_and_invitations
+
+          migration_file="$(find supabase/migrations -maxdepth 1 -type f -name '*_web_first_auth_and_invitations.sql' -print | sort | tail -n 1)"
+          test -n "${migration_file}"
+          cp docs/WEB_FIRST_AUTH_MIGRATION.sql "${migration_file}"
+          rm docs/WEB_FIRST_AUTH_MIGRATION.sql
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add supabase/migrations docs/WEB_FIRST_AUTH_MIGRATION.sql
+          git commit -m "chore(db): generate web auth migration with Supabase CLI"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
