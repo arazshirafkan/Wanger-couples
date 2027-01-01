@@ -23,6 +23,7 @@ create table storage.objects(
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+alter table storage.objects enable row level security;
 create function storage.foldername(object_name text)
 returns text[] language sql immutable as $$
   select case when position('/' in object_name)>0
