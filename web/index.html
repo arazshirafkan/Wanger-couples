@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Us – Couples App</title>
+<title>Wanger Couples | Private Space for Two</title>
+<meta name="description" content="A private, bilingual space for two. Share moments, memories and meaningful daily questions with control over your privacy.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <style>
@@ -10,7 +11,9 @@
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14120f;--card:#201c19;--ink:#f3ece6;--mute:#9a918a;--soft:#3a2523;--line:#332d28;color-scheme:dark}}
 :root[data-theme="dark"]{--bg:#14120f;--card:#201c19;--ink:#f3ece6;--mute:#9a918a;--soft:#3a2523;--line:#332d28;color-scheme:dark}
 *{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,"Segoe UI",Roboto,sans-serif}
-main{max-width:520px;margin:0 auto;padding:16px 16px 130px}
+main{width:100%;max-width:760px;margin:0 auto;padding:20px 16px 130px}
+@media(min-width:760px){main{padding:42px 28px 130px}nav{max-width:720px}.sheet{max-width:640px}#app:has(#authForm){max-width:520px;margin:5vh auto}}
+@media(min-width:1100px){main{max-width:900px}}
 h1{font-size:22px;margin:4px 0 14px}h3{margin:0 0 6px}
 .card{background:var(--card);border-radius:24px;padding:18px;margin-bottom:14px;box-shadow:0 2px 12px #0000000d}
 .pink{background:var(--soft)}.mute{color:var(--mute);font-size:13px}.row{display:flex;align-items:center;gap:12px}.sp{justify-content:space-between}
@@ -162,10 +165,25 @@ function showGate(message){
   me=null;coupleId=null;partnerId=null;
   $("#bar").innerHTML="";$("#fab").style.display="none";
   document.documentElement.lang="fa";document.documentElement.dir="rtl";
-  $("#app").innerHTML='<section class="card" style="margin-top:9vh"><h1>Wanger Couples 💞</h1><p class="mute">فضای خصوصی دونفره، مستقل از تلگرام</p><p id="authMessage" class="mute" role="status" aria-live="polite">'+esc(message||"برای ورود یا ساخت حساب، ایمیل و گذرواژه را وارد کن.")+'</p><form id="authForm" novalidate><label for="authEmail">ایمیل</label><input id="authEmail" type="email" autocomplete="email" required maxlength="254" placeholder="you@example.com"><label for="authPassword">گذرواژه</label><input id="authPassword" type="password" autocomplete="current-password" required minlength="10" maxlength="128" placeholder="حداقل ۱۰ نویسه"><button class="btn" id="authSubmit" type="submit">ورود</button></form><button class="btn ghost" id="authToggle" type="button" style="margin-top:10px">ساخت حساب جدید</button><button class="chip" id="authReset" type="button" style="margin-top:10px">بازیابی گذرواژه</button></section>';
+  $("#app").innerHTML='<section class="card" style="margin-top:9vh"><h1>Wanger Couples 💞</h1><button class="chip" id="authLanguage" type="button" aria-label="Switch language">English</button><p class="mute" id="authSubtitle">فضای خصوصی دونفره، مستقل از تلگرام</p><p id="authMessage" class="mute" role="status" aria-live="polite">'+esc(message||"برای ورود یا ساخت حساب، ایمیل و گذرواژه را وارد کن.")+'</p><form id="authForm" novalidate><label for="authEmail">ایمیل</label><input id="authEmail" type="email" autocomplete="email" required maxlength="254" placeholder="you@example.com"><label for="authPassword">گذرواژه</label><input id="authPassword" type="password" autocomplete="current-password" required minlength="10" maxlength="128" placeholder="حداقل ۱۰ نویسه"><button class="btn" id="authSubmit" type="submit">ورود</button></form><button class="btn ghost" id="authToggle" type="button" style="margin-top:10px">ساخت حساب جدید</button><button class="chip" id="authReset" type="button" style="margin-top:10px">بازیابی گذرواژه</button></section>';
   const form=$("#authForm"),email=$("#authEmail"),password=$("#authPassword"),status=$("#authMessage"),submit=$("#authSubmit"),toggle=$("#authToggle");
   const paint=()=>{submit.textContent=authMode==="signin"?"ورود":"ساخت حساب";password.autocomplete=authMode==="signin"?"current-password":"new-password";toggle.textContent=authMode==="signin"?"ساخت حساب جدید":"بازگشت به ورود";};
   paint();
+  const languageButton=$("#authLanguage");
+  languageButton.onclick=()=>{
+    const english=document.documentElement.lang==="fa";
+    document.documentElement.lang=english?"en":"fa";document.documentElement.dir=english?"ltr":"rtl";
+    languageButton.textContent=english?"فارسی":"English";
+    $("#authSubtitle").textContent=english?"A private space for two, independent of Telegram":"فضای خصوصی دونفره، مستقل از تلگرام";
+    form.querySelector('label[for="authEmail"]').textContent=english?"Email":"ایمیل";
+    form.querySelector('label[for="authPassword"]').textContent=english?"Password":"گذرواژه";
+    email.placeholder=english?"you@example.com":"you@example.com";
+    password.placeholder=english?"At least 10 characters":"حداقل ۱۰ نویسه";
+    submit.textContent=english?(authMode==="signin"?"Sign in":"Create account"):(authMode==="signin"?"ورود":"ساخت حساب");
+    toggle.textContent=english?(authMode==="signin"?"Create a new account":"Back to sign in"):(authMode==="signin"?"ساخت حساب جدید":"بازگشت به ورود");
+    $("#authReset").textContent=english?"Reset password":"بازیابی گذرواژه";
+    if(!message)status.textContent=english?"Sign in or create an account with your email and password.":"برای ورود یا ساخت حساب، ایمیل و گذرواژه را وارد کن.";
+  };
   toggle.onclick=()=>{authMode=authMode==="signin"?"signup":"signin";paint();status.textContent="";};
   form.onsubmit=async event=>{
     event.preventDefault();submit.disabled=true;status.textContent="در حال برقراری اتصال امن…";
