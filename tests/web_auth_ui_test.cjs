@@ -30,3 +30,11 @@ test("invitation acceptance is explicit and the token is removed from the addres
   assert.match(data, /sha256Hex/);
   assert.match(data, /crypto\.subtle\.digest/);
 });
+
+
+test("brand, responsive layout and pre-login language switch are present", () => {
+  assert.match(html, /Wanger Couples \\| Private Space for Two/);
+  assert.match(html, /@media\\(min-width:760px\\)/);
+  assert.match(html, /id="authLanguage"/);
+  assert.match(html, /A private space for two, independent of Telegram/);
+});
