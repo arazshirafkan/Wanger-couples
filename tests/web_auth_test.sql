@@ -3,14 +3,14 @@ do $$
 declare
   owner_id uuid := gen_random_uuid();
   partner_id uuid := gen_random_uuid();
-  invite_hash text := repeat('a', 64);
+  invite_hash text := md5(gen_random_uuid()::text)||md5(gen_random_uuid()::text);
   invite_row record;
   active_members integer;
 begin
   insert into auth.users(id, email, raw_user_meta_data)
   values
-    (owner_id, 'web-owner@example.invalid', '{"display_name":"Web Owner"}'::jsonb),
-    (partner_id, 'web-partner@example.invalid', '{"display_name":"Web Partner"}'::jsonb);
+    (owner_id, 'web-owner-' || owner_id::text || '@example.invalid', '{"display_name":"Web Owner"}'::jsonb),
+    (partner_id, 'web-partner-' || partner_id::text || '@example.invalid', '{"display_name":"Web Partner"}'::jsonb);
 
   if not exists (
     select 1 from public.profiles p
