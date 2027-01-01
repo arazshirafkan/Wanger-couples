@@ -208,3 +208,44 @@ test("question preferences validate time and use the shared settings RPC", async
   });
   await assert.rejects(data.setQuestionPreferences(client,"Europe/Paris","25:00",true),/question_preferences_invalid/);
 });
+
+test("web invitation creation sends only a SHA-256 token hash to the RPC", async () => {
+  const calls = [];
+  const originalCrypto = global.crypto;
+  const webcrypto = require("node:crypto").webcrypto;
+  global.crypto = webcrypto;
+  const client = {
+    rpc(name, args) {
+      calls.push({ name, args });
+      return Promise.resolve({ data: [{ invitation_id: "invite-a", couple_id: "couple-a", expires_at: "2027-01-02T00:00:00Z" }], error: null });
+    }
+  };
+  try {
+    const result = await data.createInvitation(client);
+    assert.equal(result.invitationId, "invite-a");
+    assert.match(result.token, /^[A-Za-z0-9_-]{43}$/);
+    assert.equal(calls[0].name, "create_my_invitation");
+    assert.match(calls[0].args.p_token_hash, /^[a-f0-9]{64}$/);
+    assert.equal(calls[0].args.p_ttl_seconds, 172800);
+    assert.equal(JSON.stringify(calls[0]).includes(result.token), false);
+  } finally {
+    global.crypto = originalCrypto;
+  }
+});
+
+test("web invitation acceptance hashes the one-time token before calling the RPC", async () => {
+  const calls = [];
+  const originalCrypto = global.crypto;
+  global.crypto = require("node:crypto").webcrypto;
+  const client = { rpc(name, args) { calls.push({ name, args }); return Promise.resolve({ data: "couple-a", error: null }); } };
+  try {
+    const result = await data.acceptInvitation(client, "A".repeat(43));
+    assert.equal(result, "couple-a");
+    assert.equal(calls[0].name, "accept_couple_invitation");
+    assert.match(calls[0].args.p_token_hash, /^[a-f0-9]{64}$/);
+    assert.notEqual(calls[0].args.p_token_hash, "A".repeat(43));
+    await assert.rejects(data.acceptInvitation(client, "short"), /invitation_invalid/);
+  } finally {
+    global.crypto = originalCrypto;
+  }
+});

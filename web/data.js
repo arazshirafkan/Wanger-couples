@@ -201,6 +201,26 @@
       p_couple:coupleId,p_scope:scope,p_granted:!!granted
     }));
   }
+  async function sha256Hex(value){
+    const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));
+    return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+  }
+  function randomInviteToken(){
+    const bytes=crypto.getRandomValues(new Uint8Array(32));
+    return btoa(String.fromCharCode(...bytes)).split("+").join("-").split("/").join("_").replace(/=+$/g,"");
+  }
+  async function createInvitation(client){
+    const token=randomInviteToken(),tokenHash=await sha256Hex(token);
+    const result=unwrap(await client.rpc("create_my_invitation",{p_token_hash:tokenHash,p_ttl_seconds:172800}));
+    const row=Array.isArray(result)?result[0]:result;
+    if(!row?.invitation_id||!row?.expires_at)throw new Error("invitation_create_failed");
+    return {token,invitationId:row.invitation_id,coupleId:row.couple_id,expiresAt:row.expires_at};
+  }
+  async function acceptInvitation(client,token){
+    if(typeof token!=="string"||!/^[A-Za-z0-9_-]{40,50}$/.test(token))throw new Error("invitation_invalid");
+    const tokenHash=await sha256Hex(token);
+    return unwrap(await client.rpc("accept_couple_invitation",{p_token_hash:tokenHash}));
+  }
   async function revokeInvitation(client,id){
     return unwrap(await client.rpc("revoke_my_invitation",{p_invitation:id}));
   }
@@ -240,7 +260,7 @@
     }
     return {cleanupWarning};
   }
-  const api={load,save,setConsent,submitDailyAnswer,setQuestionPreferences,setNotificationPreferences,revokeInvitation,leaveCouple,exportMyData,
+  const api={load,save,setConsent,submitDailyAnswer,setQuestionPreferences,setNotificationPreferences,createInvitation,acceptInvitation,revokeInvitation,leaveCouple,exportMyData,
     uploadProfilePhoto,removeProfilePhoto,mapMoodRows,mapDiaryRows,mapEventRows,sendMissYou};
   root.WangerData=api;
   if(typeof module!=="undefined"&&module.exports) module.exports=api;

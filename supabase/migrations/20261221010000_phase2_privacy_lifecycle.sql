@@ -408,7 +408,7 @@ values('profile-photos','profile-photos',false,5242880,
 on conflict(id) do update set public=false,file_size_limit=5242880,
   allowed_mime_types=excluded.allowed_mime_types;
 
-alter table storage.objects enable row level security;
+-- Supabase Storage owns this table and enables RLS by default; do not ALTER it here.
 create policy profile_photos_read on storage.objects
   for select using (
     bucket_id='profile-photos'

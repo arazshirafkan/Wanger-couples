@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-const allowedOrigin = Deno.env.get("ALLOWED_ORIGIN") ?? "";
+const allowedOrigin = Deno.env.get("ALLOWED_ORIGIN") ?? "https://feature-web-first-standalone.wanger-couples.pages.dev";
 const corsHeaders = {
   "Access-Control-Allow-Origin": allowedOrigin,
   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
@@ -41,7 +41,7 @@ Deno.serve(async (request: Request) => {
   if (!match) return response(401, { error: "authentication_required" });
 
   const projectUrl = Deno.env.get("PROJECT_URL") ?? Deno.env.get("SUPABASE_URL") ?? "";
-  const serviceRoleKey = Deno.env.get("SERVICE_ROLE_KEY") ?? "";
+  const serviceRoleKey = Deno.env.get("SERVICE_ROLE_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
   if (!projectUrl || !serviceRoleKey) {
     return response(503, { error: "account_deletion_unavailable" });
   }

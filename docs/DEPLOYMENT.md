@@ -9,10 +9,10 @@ The repository contains a bot Dockerfile/Procfile, a Supabase CLI config, an Edg
 Maintain at least:
 
 1. **CI**: disposable PostgreSQL instance; no production secrets or user data.
-2. **Development/staging**: separate Supabase project and Telegram test bot where practical.
-3. **Production**: isolated Supabase project and trusted bot host with restricted access.
+2. **Development/staging**: a dedicated Supabase project, separate from the legacy `wanger_couples` project.
+3. **Production**: an isolated Supabase project. A Telegram bot host is optional and is not part of the web-first release.
 
-## Bot runtime variables
+## Optional Telegram bot runtime variables
 
 From `bot/.env.example`:
 
@@ -25,53 +25,45 @@ From `bot/.env.example`:
 
 ## Edge Function variables
 
-From `supabase/functions/tg-auth/index.ts`:
-
-- `BOT_TOKEN`
-- `ALLOWED_ORIGIN`
-- `PROJECT_URL`
-- `SERVICE_ROLE_KEY`
+### Required for the web-first release
 
 The account deletion function `supabase/functions/delete-account/index.ts` uses:
 
-- `ALLOWED_ORIGIN` (exact Mini App origin)
-- `PROJECT_URL` (or `SUPABASE_URL`)
-- `SERVICE_ROLE_KEY` (server-side only)
+- `ALLOWED_ORIGIN`: exact deployed web origin.
+- `PROJECT_URL` (or `SUPABASE_URL`).
+- `SERVICE_ROLE_KEY`: server-side only.
 
-Set these in the Supabase Edge Function secret store. Confirm the origin is the exact deployed Mini App origin. Do not place service-role values in frontend build variables.
+### Optional Telegram adapter
+
+The `tg-auth` function uses `BOT_TOKEN`, `ALLOWED_ORIGIN`, `PROJECT_URL` and `SERVICE_ROLE_KEY`. The standalone web client never calls it. Deploy it only if the Telegram adapter is intentionally re-enabled.
+
+Set Edge Function secrets in the Supabase secret store. Never put service-role values in frontend build variables.
 
 ## Frontend build configuration
 
-The Mini App does not contain a hard-coded Supabase project URL or key. Cloudflare Pages generates `web/config.js` at build time with:
+The standalone web app does not contain a hard-coded Supabase project URL or key. Cloudflare Pages generates `web/config.js` at build time:
 
 ```bash
 node scripts/build_web_config.mjs
 ```
 
-Configure these **public browser build variables** in the Pages project:
+Configure these **public browser build variables**:
 
-- `SUPABASE_URL`: HTTPS URL of the Supabase project whose ordered migrations and Edge Functions are deployed.
-- `SUPABASE_PUBLISHABLE_KEY`: Supabase `sb_publishable_` key (a legacy `anon` key is accepted for compatibility).
+- `SUPABASE_URL`: HTTPS URL of the dedicated staging or production Supabase project.
+- `SUPABASE_PUBLISHABLE_KEY`: modern `sb_publishable_` key (legacy `anon` is accepted only for compatibility).
 
-Set the Pages build command to `node scripts/build_web_config.mjs` and the output directory to `web`. The generated `web/config.js` is git-ignored and must never be committed. The build script rejects service-role JWTs and Supabase secret keys. **Never** configure `SUPABASE_SERVICE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, or `SERVICE_ROLE_KEY` as a frontend build variable.
+Use repository root as the Pages root directory, build command `node scripts/build_web_config.mjs`, and output directory `web`. Preview builds may set `ALLOW_UNCONFIGURED_BUILD=true` only to display the non-interactive setup notice; never set it for production. Production must have valid `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` values. The generated `web/config.js` is git-ignored. The build script rejects service-role and Supabase secret keys. Never configure `SUPABASE_SERVICE_KEY`, `SUPABASE_SERVICE_ROLE_KEY` or `SERVICE_ROLE_KEY` as frontend variables.
 
-Use separate Supabase projects and separate variable values for Preview/Staging and Production. Do not deploy the frontend until the selected project has passed the full ordered migration chain and two-user acceptance tests.
+Use separate project values for Preview/Staging and Production. The web app uses Supabase Auth email/password with PKCE. Set the Auth **Site URL** and **Redirect URLs** to the exact staging and production HTTPS origins. Keep email confirmation enabled for public sign-up. The reset-password redirect must also be allowlisted.
 
 ## Wanger domain hierarchy
 
-The primary Wanger domain is `https://wanger.uk`. Wanger Couples is a product-specific subdomain at `https://couples.wanger.uk`; it is not the root domain.
+- Primary Wanger domain: `https://wanger.uk`
+- Wanger Couples web app: `https://couples.wanger.uk`
 
-- Primary Wanger website: `https://wanger.uk`
-- Wanger Couples Mini App: `https://couples.wanger.uk`
+Attach `couples.wanger.uk` to the Cloudflare Pages project only after the correct project and staging validation exist. Configure the `delete-account` Edge Function `ALLOWED_ORIGIN` to the exact production origin `https://couples.wanger.uk` (no trailing slash or path). The custom domain is a release target, not evidence that DNS, Pages or TLS are already configured.
 
-- Attach `couples.wanger.uk` to the Cloudflare Pages project through the Pages custom-domain workflow after the Pages project exists.
-- Set the bot host's `APP_URL` to `https://couples.wanger.uk`.
-- Set the `ALLOWED_ORIGIN` secret for both `tg-auth` and `delete-account` to the exact origin `https://couples.wanger.uk` (no trailing slash or path).
-- Confirm Telegram's Mini App/menu-button URL uses the same HTTPS URL.
-- Keep Preview/Staging on a separate hostname and use its exact origin in the corresponding staging Edge Function secrets.
-- Do not create or alter DNS records manually until Cloudflare Pages presents the required target and validation state.
-
-The custom domain is a release target, not evidence that DNS, Pages, Telegram or Edge Functions are already configured.
+Telegram `APP_URL`, Telegram Mini App URLs and the `tg-auth` origin are optional legacy-adapter settings and are not required for the web-first release.
 
 ## Database setup
 
@@ -82,19 +74,19 @@ The custom domain is a release target, not evidence that DNS, Pages, Telegram or
 - Back up production before any production migration.
 - Apply production migrations only through a documented, reviewed release operation.
 
-## Phase 1 Mini App persistence
+## Web app persistence and authentication
 
 The browser loads `web/data.js` alongside `web/index.html`. Deploy both files from the same revision and keep their relative paths intact. The browser uses only the Supabase publishable key and the signed-in user's session; never add a service-role key to either web file.
 
 The Phase 1 migration is `supabase/migrations/20261221000000_phase1_app_persistence.sql`. It adds the couple relationship start date and authenticated RPCs for safe couple context and date updates. Apply it only after the earlier core and session-lifetime migrations in timestamp order, first in a disposable project.
 
-The Mini App now requires these database objects to exist before the new frontend is deployed:
+The web app requires these database objects to exist before the frontend is deployed:
 - `get_couple_context()`
 - `set_relationship_start_date(uuid,date)`
 - `partner_cycle_view(uuid)`
 - `set_consent(uuid,text,boolean)`
 
-The generated `web/config.js` must identify the same Supabase project where the complete migration chain and `tg-auth` Edge Function are deployed. The publishable key is public by design; the service-role key is not. Never point the frontend at a project whose schema has not passed the integrated migration and RLS tests.
+The generated `web/config.js` must identify the same Supabase project where the complete migration chain and Supabase Auth configuration are deployed. The standalone web flow does not require the `tg-auth` Edge Function. The publishable key is public by design; the service-role key is not. Never point the frontend at a project whose schema has not passed the integrated migration and RLS tests.
 
 ## Bot checks
 
@@ -113,13 +105,21 @@ Use [docs/TEST_PLAN.md](TEST_PLAN.md) as the authoritative disposable-environmen
 
 ## Release checklist
 
+- [ ] Supabase Auth Site URL and Redirect URLs include `https://couples.wanger.uk` exactly; staging origin is also allowlisted.
+- [ ] Email sign-up, confirmation, sign-in, password recovery and session restoration pass in a real browser.
+- [ ] Two-user web invitation acceptance, expiry, replay rejection and RLS privacy tests pass.
+- [ ] The web-first release works with no Telegram bot, Telegram SDK or Telegram login.
+
 - [ ] Correct environment variables configured in trusted secret stores.
 - [ ] Production Pages custom domain `couples.wanger.uk` is attached and TLS is valid.
 - [ ] Frontend build variables point to the verified production Supabase project; no service-role key is present in frontend configuration.
-- [ ] Bot `APP_URL`, Telegram Mini App URL and Edge Function `ALLOWED_ORIGIN` all use the exact production origin `https://couples.wanger.uk`.
+- [ ] Supabase Auth Site URL and Redirect URLs include `https://couples.wanger.uk` exactly.
+- [ ] The web-first release works with no Telegram bot, Telegram SDK, or Telegram login.
 - [ ] Supabase Auth custom access-token hook enabled and tested.
 - [ ] Migrations applied and RLS tests pass in staging.
-- [ ] Telegram authentication E2E passes.
+- [ ] Email sign-up, verification, sign-in, password recovery and session restoration pass in a real browser.
+- [ ] Two-user invitation acceptance, expiry, replay rejection and RLS privacy tests pass.
+- [ ] Telegram authentication E2E is optional and deferred; it is not a web release gate.
 - [ ] Two-user invitation and couple flow passes.
 - [ ] Backup and restore rehearsal completed.
 - [ ] Phase 2 migration applied in disposable Supabase and Storage bucket policies verified.

@@ -222,6 +222,7 @@ Deno.serve(async (req: Request) => {
     }
     if (
       existingProfile &&
+      existingProfile.tg_id !== null &&
       String(existingProfile.tg_id) !== String(telegramUser.id)
     ) {
       return response({ error: "account_binding_conflict" }, 409, allowedOrigin);
