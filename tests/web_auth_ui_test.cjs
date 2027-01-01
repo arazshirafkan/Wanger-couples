@@ -33,8 +33,8 @@ test("invitation acceptance is explicit and the token is removed from the addres
 
 
 test("brand, responsive layout and pre-login language switch are present", () => {
-  assert.match(html, /Wanger Couples \\| Private Space for Two/);
-  assert.match(html, /@media\\(min-width:760px\\)/);
+  assert.ok(html.includes("<title>Wanger Couples | Private Space for Two</title>"));
+  assert.ok(html.includes("@media(min-width:760px)"));
   assert.match(html, /id="authLanguage"/);
   assert.match(html, /A private space for two, independent of Telegram/);
 });
