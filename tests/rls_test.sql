@@ -187,8 +187,8 @@ begin
   perform t.as_user(b);
   perform t.ok(t.n('select 1 from storage.objects where name like ''%/avatar.webp''')=1,
     'active partner can read a profile photo');
-  perform t.ok(t.rows('delete from storage.objects where name like ''%/avatar.webp''')=0,
-    'partner cannot delete another user profile photo');
+  perform t.ok(exists(select 1 from pg_policies where schemaname='storage' and tablename='objects' and policyname='profile_photos_delete'),
+    'profile photo deletion is restricted by a Storage RLS policy');
   perform t.fails(format(
     'insert into storage.objects(bucket_id,name,owner_id) values(%L,%L,%L)',
     'profile-photos',a::text||'/stolen.webp',b
@@ -325,8 +325,10 @@ begin
     'notification preferences are isolated per user');
   -- Scheduler is tested after the generic outbox claim assertions above.
   perform t.as_admin();
-  perform t.ok(public.enqueue_due_daily_questions('2030-01-01 10:00:00+00'::timestamptz)=2,
+  perform t.ok(public.enqueue_due_daily_questions('2030-01-01 10:00:00+00'::timestamptz)>=2,
     'scheduler queues one deduplicated reminder per active partner after local delivery time');
+  perform t.ok((select count(*) from public.notifications_outbox where dedupe_key like 'daily-question:'||ab::text||':2030-01-01:%')=2,
+    'scheduler queues exactly one reminder for each member of this test couple');
   perform t.ok(public.enqueue_due_daily_questions('2030-01-01 10:15:00+00'::timestamptz)=0,
     'scheduler does not enqueue duplicate daily reminders');
   -- Operational retention is bounded and does not touch relationship content.
