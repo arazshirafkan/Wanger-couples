@@ -37,4 +37,5 @@ test("brand, responsive layout and pre-login language switch are present", () =>
   assert.ok(html.includes("@media(min-width:760px)"));
   assert.match(html, /id="authLanguage"/);
   assert.match(html, /A private space for two, independent of Telegram/);
+  assert.match(html, /const english=document\.documentElement\.lang==="en"/);
 });
